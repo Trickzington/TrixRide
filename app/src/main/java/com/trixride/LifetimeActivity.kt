@@ -106,7 +106,7 @@ class LifetimeActivity : Activity() {
         val chipBox = column(0).apply { setPadding(0, dp(10), 0, 0) }
         for (c in chips) chipBox.addView(row().apply {
             setPadding(0, dp(3), 0, dp(3))
-            addView(chip(c, Palette.TEAL_LIGHT))
+            addView(chip(c, Palette.TEAL))
         })
         totals.addView(chipBox)
         body.addView(totals)
@@ -189,8 +189,8 @@ class LifetimeActivity : Activity() {
         val grid = medalGrid ?: return
         for ((k, p) in filterPills) {
             val on = k == filter
-            p.background = roundRect(if (on) Palette.TEAL else withAlpha(Palette.TEAL, 0x2A), 24)
-            p.setTextColor(if (on) android.graphics.Color.WHITE else Palette.TEAL_LIGHT)
+            p.background = roundRect(if (on) Palette.TEAL else withAlpha(Palette.TEAL, 0x55), 24)
+            p.setTextColor(android.graphics.Color.WHITE)
         }
         grid.removeAllViews()
         val list = Medals.ALL.filter {

@@ -128,10 +128,10 @@ fun Context.tileGrid(tiles: List<View>, cols: Int = 3): LinearLayout = column(0)
 fun Context.chip(text: String, accent: Int): TextView = TextView(this).apply {
     this.text = text
     textSize = 12f
-    setTextColor(accent)
+    setTextColor(Color.WHITE)
     typeface = Fonts.medium
     setPadding(dp(10), dp(4), dp(10), dp(4))
-    background = roundRect(withAlpha(accent, 0x2E), 20)
+    background = roundRect(withAlpha(accent, 0x99), 20)
 }
 
 /** Horizontal bar: label | filled bar | value. */

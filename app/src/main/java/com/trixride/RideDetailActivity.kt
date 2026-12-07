@@ -111,7 +111,7 @@ class RideDetailActivity : Activity() {
                 ).apply { cornerRadius = dp(3).toFloat() }
             }, LinearLayout.LayoutParams(0, dp(6), 1f))
             addView(TextView(context).apply { text = " High"; textSize = 11f })
-            addView(TextView(context).apply { text = "   © OpenStreetMap"; textSize = 10f })
+            addView(TextView(context).apply { text = "   © OpenStreetMap"; textSize = 10f; setTextColor(0xFF8A8A8A.toInt()) })
         }, matchWrap())
         c.addView(mapCard)
 
@@ -134,7 +134,7 @@ class RideDetailActivity : Activity() {
         notesCard.addView(sectionTitle("Notes"))
         noteEdit = EditText(this).apply {
             setText(summary?.note ?: "")
-            hint = "Who you rode with, the road, tire pressures…"
+            hint = "Add notes"
             typeface = Fonts.regular
             textSize = 15f
             minLines = 2
@@ -194,8 +194,8 @@ class RideDetailActivity : Activity() {
 
     private fun updateToggles() {
         fun style(tv: TextView, on: Boolean) {
-            tv.background = roundRect(if (on) Palette.TEAL else withAlpha(Palette.TEAL, 0x2A), 20)
-            tv.setTextColor(if (on) Color.WHITE else Palette.TEAL_LIGHT)
+            tv.background = roundRect(if (on) Palette.TEAL else withAlpha(Palette.TEAL, 0x55), 20)
+            tv.setTextColor(Color.WHITE)
         }
         style(speedToggle, !colorByLean)
         style(leanToggle, colorByLean)
@@ -300,7 +300,7 @@ class RideDetailActivity : Activity() {
         lc.addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(sectionTitle("Lean"), weighted())
-            if (s != null) addView(chip(leanVerdict(maxOf(s.maxLeanLeftDeg, s.maxLeanRightDeg)), Palette.TEAL_LIGHT))
+            if (s != null) addView(chip(leanVerdict(maxOf(s.maxLeanLeftDeg, s.maxLeanRightDeg)), Palette.TEAL))
         }, matchWrap())
 
         if (s != null) {

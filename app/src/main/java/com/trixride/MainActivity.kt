@@ -15,6 +15,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -36,8 +38,8 @@ fun Context.pill(text: String, filled: Boolean, accent: Int = Palette.TEAL, onCl
     typeface = Fonts.medium
     gravity = Gravity.CENTER
     setPadding(dp(18), dp(9), dp(18), dp(9))
-    background = roundRect(if (filled) accent else withAlpha(accent, 0x2A), 24)
-    setTextColor(if (filled) Color.WHITE else Palette.TEAL_LIGHT)
+    background = roundRect(if (filled) accent else withAlpha(accent, 0x8C), 24)
+    setTextColor(Color.WHITE)
     setOnClickListener { onClick() }
 }
 
@@ -74,37 +76,41 @@ class MainActivity : Activity() {
 
         val root = column(14)
 
-        // ---- Top bar ----
-        root.addView(row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), 0, dp(8))
-            addView(column(0).apply {
-                addView(TextView(context).apply { text = "TrixRide"; textSize = 24f; typeface = Fonts.medium })
-                bikeLabel = TextView(context).apply { textSize = 13f }
-                addView(bikeLabel)
-            }, weighted())
-            addView(CogView(context).apply {
-                contentDescription = "Settings"
-                setOnClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)) }
-            })
-        }, matchWrap())
-
-        // ---- Status / start ----
-        val status = row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = roundRect(0x16888888, 18)
-        }
+        // ---- Header: logo + bike name on the left, compact status box on the right ----
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
+        header.addView(column(0).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.logo_badge)
+                contentDescription = "TrixRide"
+            }, LinearLayout.LayoutParams(dp(104), dp(104)))
+            bikeLabel = TextView(context).apply {
+                textSize = 13f; typeface = Fonts.medium; gravity = Gravity.CENTER
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            addView(bikeLabel, LinearLayout.LayoutParams(dp(112), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        })
+        val statusFrame = FrameLayout(this).apply { background = roundRect(0x16888888, 18) }
+        val status = column(12).apply { setPadding(dp(12), dp(11), dp(12), dp(12)) }
         statusDot = View(this)
-        status.addView(statusDot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) })
-        status.addView(column(0).apply {
-            statusTitle = TextView(context).apply { textSize = 14f; typeface = Fonts.medium }
-            statusText = TextView(context).apply { textSize = 12.5f }
-            addView(statusTitle); addView(statusText)
-        }, weighted())
+        status.addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, dp(28), 0)
+            addView(statusDot, LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) })
+            statusTitle = TextView(context).apply { textSize = 13.5f; typeface = Fonts.medium; maxLines = 1 }
+            addView(statusTitle)
+        }, matchWrap())
+        statusText = TextView(this).apply { textSize = 12f; setPadding(0, dp(3), 0, 0) }
+        status.addView(statusText, matchWrap())
         startStop = pill("Start ride", true) { toggleRide() }
-        status.addView(startStop)
-        root.addView(status, matchWrap())
+        status.addView(startStop, matchWrap().apply { topMargin = dp(10) })
+        statusFrame.addView(status)
+        statusFrame.addView(CogView(this).apply {
+            contentDescription = "Settings"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)) }
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        header.addView(statusFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        root.addView(header, matchWrap())
         statusError = label("", 13f).apply { setTextColor(Palette.RED); visibility = View.GONE }
         root.addView(statusError, matchWrap())
 
@@ -187,6 +193,7 @@ class MainActivity : Activity() {
                 statusTitle.text = "Ready to record"
                 statusText.text = "Waiting for you to ride off"
                 startStop.text = "Stop"
+                startStop.background = roundRect(Palette.RED, 24)
             }
             RideState.recording -> {
                 dot(Palette.RED)
@@ -194,18 +201,21 @@ class MainActivity : Activity() {
                 statusTitle.text = "Recording" + if (RideState.autoStarted) " (auto)" else ""
                 statusText.text = "${Units.duration(s)} · ${Units.distance(RideState.distanceM, metric)}"
                 startStop.text = "Stop ride"
+                startStop.background = roundRect(Palette.RED, 24)
             }
             prefs.cardoAddress != null && prefs.autoStart -> {
                 dot(Palette.GREEN)
                 statusTitle.text = "Auto-start armed"
                 statusText.text = "Starts when your Cardo connects"
                 startStop.text = "Start ride"
+                startStop.background = roundRect(Palette.TEAL, 24)
             }
             else -> {
                 dot(Color.GRAY)
                 statusTitle.text = "Auto-start off"
                 statusText.text = "Choose your Cardo in Settings"
                 startStop.text = "Start ride"
+                startStop.background = roundRect(Palette.TEAL, 24)
             }
         }
         val err = RideState.lastError
@@ -459,16 +469,18 @@ class MainActivity : Activity() {
                 life.rides.toString() to "Rides"
             )) {
                 addView(column(0).apply {
-                    addView(TextView(context).apply { text = v; textSize = 19f; typeface = Fonts.medium; setTextColor(Palette.TEAL_LIGHT) })
-                    addView(TextView(context).apply { text = cap; textSize = 12f; typeface = Fonts.medium })
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(TextView(context).apply { text = v; textSize = 19f; typeface = Fonts.medium; setTextColor(Palette.TEAL_LIGHT); gravity = Gravity.CENTER })
+                    addView(TextView(context).apply { text = cap; textSize = 12f; typeface = Fonts.medium; gravity = Gravity.CENTER })
                 }, weighted())
             }
         }, matchWrap())
+        box.addView(thinDivider())
         val pct = life.distM / (24901 * Life.MI) * 100
         box.addView(row().apply {
-            setPadding(0, dp(10), 0, 0)
-            addView(chip(String.format(Locale.US, "%.1f%% of the way around the world", pct), Palette.TEAL_LIGHT))
-        })
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(chip(String.format(Locale.US, "%.1f%% of the way around the world", pct), Palette.TEAL))
+        }, matchWrap())
     }
 
     private fun renderMedals() {
@@ -498,10 +510,22 @@ class MainActivity : Activity() {
         val next = if (res == null) null else Medals.ALL.filter { it.id !in res.earned }.maxByOrNull { res.progress(it) }
         if (next != null && res != null) {
             val p = res.progress(next)
+            box.addView(thinDivider())
             box.addView(TextView(this).apply {
-                text = "Next up: ${next.name}"; textSize = 12.5f; typeface = Fonts.medium; setPadding(0, dp(12), 0, dp(4))
-            })
-            box.addView(progressRow(p, next.desc), matchWrap())
+                text = "Next up: ${next.name}"; textSize = 12.5f; typeface = Fonts.medium; gravity = Gravity.CENTER
+            }, matchWrap())
+            box.addView(row().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, dp(6), 0, 0)
+                val track = row().apply { background = roundRect(0x33888888, 3) }
+                track.addView(View(context).apply { background = roundRect(Palette.TEAL_LIGHT, 3) },
+                    LinearLayout.LayoutParams(0, dp(6), p.toFloat().coerceIn(0.001f, 1f)))
+                track.addView(View(context), LinearLayout.LayoutParams(0, dp(6), (1 - p).toFloat().coerceIn(0f, 1f)))
+                addView(track, LinearLayout.LayoutParams(dp(180), dp(6)))
+            }, matchWrap())
+            box.addView(TextView(this).apply {
+                text = next.desc; textSize = 11.5f; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+            }, matchWrap())
         }
     }
 
@@ -523,6 +547,12 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_RIDE = "com.trixride.START_RIDE"
     }
+}
+
+/** Thin horizontal rule used inside cards. */
+fun Context.thinDivider(): View = View(this).apply {
+    setBackgroundColor(0x33888888)
+    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(10) }
 }
 
 /** Thin progress bar with a caption on the right. */

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- One clean sans-serif (Roboto) everywhere, on both Pixel and Samsung -->
+    <!-- One clean sans-serif (Roboto) everywhere; white text in dark mode -->
     <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textColorSecondary">?android:attr/textColorPrimary</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:textColorPrimary">@color/text_main</item>
+        <item name="android:textColorSecondary">@color/text_main</item>
+        <item name="android:textColorTertiary">@color/text_main</item>
+        <item name="android:textColorHint">@color/text_hint</item>
         <item name="android:buttonStyle">@style/AppButton</item>
     </style>
 

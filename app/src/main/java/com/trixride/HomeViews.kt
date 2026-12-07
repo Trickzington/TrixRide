@@ -196,8 +196,9 @@ fun Context.tripCard(r: RideAgg, metric: Boolean, threshold: Int, onClick: () ->
         setPadding(0, dp(6), 0, 0)
         for ((v, cap) in stats) {
             addView(column(0).apply {
-                addView(TextView(context).apply { text = v; textSize = 15f; typeface = Fonts.medium; setTextColor(Palette.TEAL_LIGHT) })
-                addView(TextView(context).apply { text = cap; textSize = 11f; typeface = Fonts.medium })
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(TextView(context).apply { text = v; textSize = 15f; typeface = Fonts.medium; setTextColor(Palette.TEAL_LIGHT); gravity = Gravity.CENTER })
+                addView(TextView(context).apply { text = cap; textSize = 11f; typeface = Fonts.medium; gravity = Gravity.CENTER })
             }, weighted())
         }
     }, matchWrap())
