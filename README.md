@@ -40,29 +40,25 @@ The Setup screen opens on first launch (and is always available from the main sc
 
 ## 4. Riding
 
-- **Auto:** turn on the Cardo, ride. Recording starts when it connects and ends 2 minutes after it disconnects
-  (or after 10 minutes parked). If an auto-recording never reached ~16 mph or never leaned past 10°, it is discarded,
-  so wearing the Cardo for something else doesn't leave junk rides.
-- **Manual:** *Start ride / Stop ride* on the main screen, or *Stop* in the notification. Manual rides are always kept
+- **Auto:** turn on the Cardo. TrixRide arms itself and waits, for as long as the Cardo stays connected, until you
+  ride off; the waiting time isn't saved. The ride ends 2 minutes after the Cardo disconnects, or after 20 minutes parked.
+  If a recording never reached ~16 mph or half a mile, you're asked to **Keep** or **Discard** it (nothing is deleted
+  automatically). A Cardo that was already connected is picked up when you open the app, restart the phone or update.
+- **Manual:** *Start ride / Stop ride* on the home screen, or *Stop* in the notification. Manual rides are always kept
   (they end themselves after 30 minutes parked).
-- Google Maps can run at the same time; it doesn't interfere.
-- Keep the phone on USB power for longer rides. Navigation + GPS + sensors work it hard, especially in the sun.
+- **Auto-start log** (bottom of Settings) shows what happened each time the Cardo connected.
+- Google Maps can run at the same time; it doesn't interfere. Keep the phone on USB power for long rides.
 
-## 5. Viewing rides
+## 5. Home screen and rides
 
-Tap a ride for its summary: a header, the route map colored by speed or lean (green → red), a grid of stats
-(distance, moving/total time, top/average speed, climb, braking, acceleration, cornering force), a **Lean** section
-(dial with your deepest lean each way, the lean counter, depth breakdown, a smoothed lean-over-time graph and a few
-facts), and speed and braking graphs.
-
-The **lean counter** counts each separate corner where the bike leaned past a threshold (30° by default; change it
-to 25/30/35/40° in Setup), split left vs right, with a breakdown at 20°+, 30°+, 40°+ and 45°+ and a few fun facts
-(time spent leaned over, longest sweeper, which way you favored). A lean counts once it passes the threshold at
-riding speed and ends when the bike comes back 5° under it, so hovering right at the line isn't counted twice. It's
-calculated from the saved ride data, so changing the threshold updates every past ride too. **Export GPX** (for Strava, Google Earth, etc.) and **Export CSV** (all data at 10 samples/s)
-save to *Downloads/TrixRide* and open the share sheet. Long-press a ride in the list to delete it.
-
----
+- **Home:** this week's rides (tap *Month* for the full calendar), month totals, Lifetime and Medals cards, and recent
+  trips. The cog opens Settings, where you can also set your bike's name.
+- **Ride screen:** stats, a map colored magenta (slow / upright) to cyan (fast / deep lean), the Lean section with the
+  dial, lean counter and graph, speed and braking graphs, **Notes** (saved automatically; a note icon shows on the trip
+  card), and GPX/CSV export.
+- **Lifetime:** totals, fun comparisons, personal records and 60 medals (bronze, silver, gold) for distance, rides,
+  corners, climbing, habits and Utah places. Medals are worked out from all your saved rides, including older ones,
+  and you get a notification when a ride unlocks one. Speed isn't rewarded with medals.
 
 ## How the numbers are calculated
 

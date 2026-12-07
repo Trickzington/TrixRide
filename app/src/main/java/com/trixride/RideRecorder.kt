@@ -12,6 +12,9 @@ import kotlin.math.max
 /**
  * Collects one ride: feeds sensors into [MotionFusion], tracks stats, and writes a 10 Hz CSV.
  * All methods are called on the recording thread.
+ *
+ * An auto-started recording begins in a waiting state: nothing is written until the bike
+ * actually moves off, so time spent gearing up with the Cardo on is trimmed away.
  */
 class RideRecorder(
     private val dir: File,
@@ -19,9 +22,12 @@ class RideRecorder(
     calibrationUp: Vec3?
 ) {
     val id: String = dir.name
-    val startMs = System.currentTimeMillis()
+    var startMs = System.currentTimeMillis(); private set
     private val fusion = MotionFusion(calibrationUp)
-    private val writer = BufferedWriter(FileWriter(File(dir, "samples.csv")), 1 shl 16)
+    private var writer: BufferedWriter? = null
+
+    /** True once the ride has really begun (manual start, or moving after an auto start). */
+    var started = false; private set
 
     // Latest GPS fix
     private var lat = Double.NaN
@@ -47,7 +53,18 @@ class RideRecorder(
     private var maxCorner = 0.0
 
     init {
-        writer.write("time_ms,lat,lon,alt_m,speed_mps,gps_acc_m,new_fix,lean_deg,long_g,corner_g\n")
+        if (!autoStarted) begin()
+    }
+
+    /** Starts the saved part of the ride. */
+    fun begin() {
+        if (started) return
+        started = true
+        startMs = System.currentTimeMillis()
+        lastMovingElapsedMs = SystemClock.elapsedRealtime()
+        writer = BufferedWriter(FileWriter(File(dir, "samples.csv")), 1 shl 16).apply {
+            write("time_ms,lat,lon,alt_m,speed_mps,gps_acc_m,new_fix,lean_deg,long_g,corner_g\n")
+        }
     }
 
     val maxLeanAbs get() = max(maxLeanLeft, maxLeanRight)
@@ -56,6 +73,7 @@ class RideRecorder(
 
     fun onGyroscope(x: Float, y: Float, z: Float, tNs: Long) {
         fusion.onGyroscope(x, y, z, tNs)
+        if (!started) return
         // Lean/g stats only count at real riding speed, so parking-lot manoeuvres are ignored
         if (speed > MIN_STAT_SPEED) {
             val lean = Math.toDegrees(fusion.leanSmoothRad)
@@ -69,8 +87,9 @@ class RideRecorder(
         }
     }
 
-    fun onLocation(loc: Location) {
-        if (loc.hasAccuracy() && loc.accuracy > 30f) return   // ignore poor fixes
+    /** Returns true if this fix made a waiting recording start for real. */
+    fun onLocation(loc: Location): Boolean {
+        if (loc.hasAccuracy() && loc.accuracy > 30f) return false   // ignore poor fixes
         val sp = if (loc.hasSpeed()) loc.speed.toDouble() else 0.0
         speed = sp
         lat = loc.latitude
@@ -79,6 +98,13 @@ class RideRecorder(
         accuracy = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 0.0
         newFix = true
         fusion.onSpeed(sp, loc.elapsedRealtimeNanos)
+
+        var justStarted = false
+        if (!started) {
+            if (sp < DEPART_SPEED) return false
+            begin()
+            justStarted = true
+        }
 
         if (sp > maxSpeed) maxSpeed = sp
 
@@ -99,10 +125,12 @@ class RideRecorder(
             if (d < 500) distanceM += d   // guard against a GPS jump
             lastPoint = Location(loc)
         }
+        return justStarted
     }
 
     /** Called every 100 ms. */
     fun writeRow() {
+        val w = writer ?: return
         val sb = StringBuilder(96)
         sb.append(System.currentTimeMillis()).append(',')
         if (lat.isNaN()) sb.append(",,,") else {
@@ -116,13 +144,13 @@ class RideRecorder(
                 Math.toDegrees(fusion.leanSmoothRad), fusion.longG, fusion.cornerG
             )
         )
-        writer.write(sb.toString())
+        w.write(sb.toString())
         newFix = false
     }
 
-    fun flush() = writer.flush()
+    fun flush() { writer?.flush() }
 
-    fun summary(inProgress: Boolean) = RideSummary(
+    fun summary(inProgress: Boolean, pending: Boolean = false) = RideSummary(
         id = id,
         startMs = startMs,
         endMs = System.currentTimeMillis(),
@@ -135,29 +163,40 @@ class RideRecorder(
         maxAccelG = maxAccel,
         maxCornerG = maxCorner,
         autoStarted = autoStarted,
-        inProgress = inProgress
+        inProgress = inProgress,
+        pending = pending
     )
 
-    fun saveSummary(inProgress: Boolean) = RideStore.save(dir, summary(inProgress))
+    fun saveSummary(inProgress: Boolean) {
+        if (started) RideStore.save(dir, summary(inProgress))
+    }
 
-    /** True once the data looks like an actual motorcycle ride. */
-    fun looksLikeRide() = maxSpeed >= RIDE_MIN_SPEED && maxLeanAbs >= RIDE_MIN_LEAN
+    /** True once the data looks like an actual ride: real speed and real distance. */
+    fun looksLikeRide() = maxSpeed >= RIDE_MIN_SPEED && distanceM >= RIDE_MIN_DISTANCE
 
-    /** Closes files. Returns false if the ride was discarded. */
-    fun finish(): Boolean {
-        try { writer.flush(); writer.close() } catch (_: Exception) {}
-        if (autoStarted && !looksLikeRide()) {
+    enum class Outcome { NOTHING, KEPT, PENDING }
+
+    /**
+     * Closes files. Never throws data away except a recording that never started moving.
+     * An auto recording that doesn't look like a ride is kept but marked pending, so the
+     * rider can choose Keep or Discard.
+     */
+    fun finish(): Outcome {
+        try { writer?.flush(); writer?.close() } catch (_: Exception) {}
+        if (!started) {
             dir.deleteRecursively()
-            return false
+            return Outcome.NOTHING
         }
-        saveSummary(false)
-        return true
+        val pending = autoStarted && !looksLikeRide()
+        RideStore.save(dir, summary(false, pending))
+        return if (pending) Outcome.PENDING else Outcome.KEPT
     }
 
     companion object {
         const val MOVING_SPEED = 1.5        // m/s
+        const val DEPART_SPEED = 3.0        // m/s (~7 mph): an auto recording starts here
         const val MIN_STAT_SPEED = 4.2      // m/s (~15 km/h / 9 mph)
-        const val RIDE_MIN_SPEED = 7.0      // m/s (~25 km/h / 16 mph)
-        const val RIDE_MIN_LEAN = 10.0      // degrees
+        const val RIDE_MIN_SPEED = 7.0      // m/s (~16 mph)
+        const val RIDE_MIN_DISTANCE = 805.0 // m (half a mile)
     }
 }

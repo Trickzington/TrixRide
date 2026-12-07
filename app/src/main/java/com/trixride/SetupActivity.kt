@@ -18,7 +18,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -42,12 +45,26 @@ class SetupActivity : Activity() {
     private lateinit var autoSwitch: Switch
     private lateinit var unitsButton: Button
     private lateinit var leanButton: Button
+    private lateinit var logBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         val c = column()
 
+        c.addView(label("Your bike", 16f, bold = true))
+        c.addView(EditText(this).apply {
+            setText(prefs.bikeName)
+            hint = "Bike name"
+            setSingleLine()
+            typeface = Fonts.regular
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { prefs.bikeName = s?.toString() ?: "" }
+            })
+        }, matchWrap())
+        c.addView(divider())
         c.addView(label("Do these once. Steps 1, 2, 4, 5 are needed for auto-start.", 14f))
         c.addView(divider())
 
@@ -131,6 +148,12 @@ class SetupActivity : Activity() {
         c.addView(leanButton, matchWrap())
 
         c.addView(divider())
+        c.addView(label("Auto-start log", 16f, bold = true))
+        c.addView(label("What happened each time your Cardo connected, newest first.", 13f))
+        logBox = column(0)
+        c.addView(logBox, matchWrap())
+
+        c.addView(divider())
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
         c.addView(label("TrixRide version $version", 13f))
 
@@ -170,6 +193,10 @@ class SetupActivity : Activity() {
         calStatus.text = if (cal != null) "✅ Zeroed" else "⚠️ Not zeroed (will self-calibrate while riding)"
         unitsButton.text = if (prefs.metric) "Units: km/h, km (tap to switch to mph)" else "Units: mph, miles (tap to switch to km/h)"
         leanButton.text = "Count corners past ${prefs.leanThreshold}° (tap to change)"
+        logBox.removeAllViews()
+        val log = AutoStartLog.read(this)
+        if (log.isEmpty()) logBox.addView(label("Nothing yet.", 13f))
+        for (line in log.take(25)) logBox.addView(label(line, 12.5f))
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

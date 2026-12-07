@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -18,7 +19,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/AppTheme">
 
@@ -35,12 +37,22 @@
         <activity
             android:name=".SetupActivity"
             android:exported="false"
-            android:label="Setup" />
+            android:label="Settings" />
 
         <activity
             android:name=".RideDetailActivity"
             android:exported="false"
             android:label="Ride" />
+
+        <activity
+            android:name=".LifetimeActivity"
+            android:exported="false"
+            android:label="Lifetime" />
+
+        <activity
+            android:name=".RidesActivity"
+            android:exported="false"
+            android:label="All trips" />
 
         <service
             android:name=".RideRecordingService"
@@ -55,5 +67,20 @@
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
             </intent-filter>
         </receiver>
+
+        <!-- After a restart or an app update, checks for a Cardo that's already connected -->
+        <receiver
+            android:name=".SystemEventsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Keep / Discard buttons on the "didn't look like a ride" notification -->
+        <receiver
+            android:name=".RideDecisionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

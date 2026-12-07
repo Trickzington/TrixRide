@@ -14,6 +14,8 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.text.InputType
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -48,6 +50,7 @@ class RideDetailActivity : Activity() {
     private lateinit var leanToggle: TextView
     private lateinit var speedChart: ChartView
     private lateinit var accelChart: ChartView
+    private var noteEdit: EditText? = null
     private var colorByLean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,7 +107,7 @@ class RideDetailActivity : Activity() {
             addView(View(context).apply {
                 background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(colorFor(0), colorFor(5), colorFor(9))
+                    intArrayOf(colorFor(0), colorFor(3), colorFor(6), colorFor(9))
                 ).apply { cornerRadius = dp(3).toFloat() }
             }, LinearLayout.LayoutParams(0, dp(6), 1f))
             addView(TextView(context).apply { text = " High"; textSize = 11f })
@@ -126,6 +129,24 @@ class RideDetailActivity : Activity() {
             addView(accelChart, matchWrap())
         })
 
+        // ---- Notes ----
+        val notesCard = card()
+        notesCard.addView(sectionTitle("Notes"))
+        noteEdit = EditText(this).apply {
+            setText(summary?.note ?: "")
+            hint = "Who you rode with, the road, tire pressures…"
+            typeface = Fonts.regular
+            textSize = 15f
+            minLines = 2
+            maxLines = 8
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            gravity = Gravity.TOP or Gravity.START
+            background = roundRect(0x14888888, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        notesCard.addView(noteEdit, matchWrap().apply { topMargin = dp(6) })
+        c.addView(notesCard)
+
         // ---- Actions ----
         c.addView(row().apply {
             setPadding(0, dp(12), 0, 0)
@@ -144,7 +165,22 @@ class RideDetailActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); map.onResume() }
-    override fun onPause() { super.onPause(); map.onPause() }
+    override fun onPause() {
+        super.onPause()
+        map.onPause()
+        saveNote()
+    }
+
+    private fun saveNote() {
+        val edit = noteEdit ?: return
+        val text = edit.text.toString().trim()
+        if (text == (summary?.note ?: "")) return
+        if (!RideStore.dir(this, rideId).exists()) return
+        RideStore.update(this, rideId) { it.copy(note = text) }
+        summary = summary?.copy(note = text)
+        val app = applicationContext
+        Thread { Medals.checkAndNotify(app) }.start()
+    }
 
     private fun sectionTitle(text: String) = label(text, 17f, bold = true)
 
@@ -158,8 +194,8 @@ class RideDetailActivity : Activity() {
 
     private fun updateToggles() {
         fun style(tv: TextView, on: Boolean) {
-            tv.background = roundRect(if (on) Palette.ORANGE else withAlpha(Palette.ORANGE, 0x26), 20)
-            tv.setTextColor(if (on) Color.WHITE else Palette.ORANGE)
+            tv.background = roundRect(if (on) Palette.TEAL else withAlpha(Palette.TEAL, 0x2A), 20)
+            tv.setTextColor(if (on) Color.WHITE else Palette.TEAL_LIGHT)
         }
         style(speedToggle, !colorByLean)
         style(leanToggle, colorByLean)
@@ -191,7 +227,7 @@ class RideDetailActivity : Activity() {
             in 17..20 -> "evening"
             else -> "night"
         }
-        val box = column(16).apply { background = roundRect(withAlpha(Palette.ORANGE, 0x30), 20) }
+        val box = column(16).apply { background = roundRect(withAlpha(Palette.TEAL, 0x33), 20) }
         box.addView(TextView(this).apply {
             text = "$day $part ride"
             textSize = 22f
@@ -204,6 +240,24 @@ class RideDetailActivity : Activity() {
             box.addView(row().apply {
                 setPadding(0, dp(8), 0, 0)
                 addView(chip("Auto-started by Cardo", Palette.PURPLE))
+            })
+        }
+        if (s.pending) {
+            box.addView(TextView(this).apply {
+                text = "This short recording didn't look like a ride. Keep it?"
+                textSize = 13.5f; typeface = Fonts.medium; setPadding(0, dp(10), 0, dp(6))
+            })
+            box.addView(row().apply {
+                addView(pill("Keep", true) {
+                    RideDecisionReceiver.keep(this@RideDetailActivity, rideId)
+                    summary = summary?.copy(pending = false)
+                    header.removeAllViews(); summary?.let { buildHeader(it) }
+                })
+                addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
+                addView(pill("Discard", false) {
+                    RideDecisionReceiver.discard(this@RideDetailActivity, rideId)
+                    finish()
+                })
             })
         }
         header.addView(box, matchWrap())
@@ -219,7 +273,7 @@ class RideDetailActivity : Activity() {
             statTile(climbText(metric), "Climb", Palette.GREEN),
             statTile(Units.g(s.maxBrakeG), "Max braking", Palette.PINK),
             statTile(Units.g(s.maxAccelG), "Max accel", Palette.AMBER),
-            statTile(Units.g(s.maxCornerG), "Max cornering", Palette.ORANGE)
+            statTile(Units.g(s.maxCornerG), "Max cornering", Palette.TEAL_LIGHT)
         )
         body.addView(card(10).apply { addView(tileGrid(tiles, 3), matchWrap()) })
     }
@@ -246,7 +300,7 @@ class RideDetailActivity : Activity() {
         lc.addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(sectionTitle("Lean"), weighted())
-            if (s != null) addView(chip(leanVerdict(maxOf(s.maxLeanLeftDeg, s.maxLeanRightDeg)), Palette.ORANGE))
+            if (s != null) addView(chip(leanVerdict(maxOf(s.maxLeanLeftDeg, s.maxLeanRightDeg)), Palette.TEAL_LIGHT))
         }, matchWrap())
 
         if (s != null) {
@@ -260,7 +314,7 @@ class RideDetailActivity : Activity() {
             addView(TextView(context).apply {
                 text = main.total.toString()
                 textSize = 40f
-                setTextColor(Palette.ORANGE)
+                setTextColor(Palette.TEAL_LIGHT)
                 typeface = Fonts.medium
                 setPadding(0, 0, dp(12), 0)
             })
@@ -307,7 +361,7 @@ class RideDetailActivity : Activity() {
         }
         favorite?.let { facts.add(it to "Favorite side") }
         if (facts.isNotEmpty()) {
-            val tiles = facts.map { (v, cap) -> statTile(v, cap, Palette.ORANGE) }
+            val tiles = facts.map { (v, cap) -> statTile(v, cap, Palette.TEAL_LIGHT) }
             lc.addView(tileGrid(tiles, 2), matchWrap().apply { topMargin = dp(6) })
         }
 
@@ -323,6 +377,15 @@ class RideDetailActivity : Activity() {
 
         val maxSpeed = d.fixSpeed.maxOrNull()?.coerceAtLeast(1f) ?: 1f
         // Group consecutive points with the same colour bucket into one line
+        // Dark outline under the whole route so it stands out from the streets
+        map.overlays.add(Polyline(map).apply {
+            setPoints(d.points)
+            outlinePaint.color = Color.argb(220, 11, 21, 48)
+            outlinePaint.strokeWidth = 18f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+            infoWindow = null
+        })
         var bucketPts = ArrayList<GeoPoint>()
         var bucket = -1
         fun flush() {
@@ -364,16 +427,18 @@ class RideDetailActivity : Activity() {
         }
     }
 
-    /** 0..9 -> green, yellow, red */
+    /** 0..9 -> magenta (slow / upright), violet, blue, light cyan (fast / deep lean). */
     private fun colorFor(bucket: Int): Int {
-        val t = bucket / 9f
-        return if (t < 0.5f) {
-            val k = t / 0.5f
-            Color.rgb((34 + (234 - 34) * k).toInt(), (197 + (179 - 197) * k).toInt(), (94 + (8 - 94) * k).toInt())
-        } else {
-            val k = (t - 0.5f) / 0.5f
-            Color.rgb((234 + (220 - 234) * k).toInt(), (179 + (38 - 179) * k).toInt(), (8 + (38 - 8) * k).toInt())
-        }
+        val stops = arrayOf(
+            intArrayOf(192, 38, 211), intArrayOf(124, 58, 237), intArrayOf(37, 99, 235), intArrayOf(103, 232, 249)
+        )
+        val x = (bucket / 9f).coerceIn(0f, 1f) * (stops.size - 1)
+        val i = minOf(x.toInt(), stops.size - 2)
+        val k = x - i
+        val a = stops[i]; val b = stops[i + 1]
+        return Color.rgb(
+            (a[0] + (b[0] - a[0]) * k).toInt(), (a[1] + (b[1] - a[1]) * k).toInt(), (a[2] + (b[2] - a[2]) * k).toInt()
+        )
     }
 
     // ------------------------------------------------------------------ export / delete
@@ -411,7 +476,9 @@ class RideDetailActivity : Activity() {
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             append("<gpx version=\"1.1\" creator=\"TrixRide\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
-            append("<trk><name>Ride $rideId</name><type>motorcycling</type><trkseg>\n")
+            append("<trk><name>").append(xml(rideName(summary?.startMs ?: 0L))).append("</name>")
+            summary?.note?.takeIf { it.isNotBlank() }?.let { append("<desc>").append(xml(it)).append("</desc>") }
+            append("<type>motorcycling</type><trkseg>\n")
             for (i in d.points.indices) {
                 val p = d.points[i]
                 append(String.format(Locale.US, "<trkpt lat=\"%.7f\" lon=\"%.7f\">", p.latitude, p.longitude))
@@ -421,6 +488,8 @@ class RideDetailActivity : Activity() {
             append("</trkseg></trk>\n</gpx>\n")
         }
     }
+
+    private fun xml(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private fun confirmDelete() {
         if (rideId == RideState.rideId) { Toast.makeText(this, "Stop the ride first", Toast.LENGTH_SHORT).show(); return }

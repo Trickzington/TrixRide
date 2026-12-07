@@ -33,6 +33,15 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("lean_threshold", 30)
         set(v) = sp.edit().putInt("lean_threshold", v).apply()
 
+    var bikeName: String
+        get() = sp.getString("bike_name", null) ?: "My bike"
+        set(v) = sp.edit().putString("bike_name", v.trim().ifEmpty { "My bike" }).apply()
+
+    /** Earned medals as JSON: id -> {t: time ms, r: ride id}. */
+    var medalsJson: String
+        get() = sp.getString("medals", "{}") ?: "{}"
+        set(v) = sp.edit().putString("medals", v).apply()
+
     var firstRunDone: Boolean
         get() = sp.getBoolean("first_run_done", false)
         set(v) = sp.edit().putBoolean("first_run_done", v).apply()
@@ -62,6 +71,8 @@ object RideState {
     @Volatile var startMs = 0L
     @Volatile var distanceM = 0.0
     @Volatile var autoStarted = false
+    /** Auto-started and waiting for the rider to pull away (nothing is saved yet). */
+    @Volatile var waiting = false
     @Volatile var lastError: String? = null
 }
 
@@ -78,7 +89,10 @@ data class RideSummary(
     val maxAccelG: Double,
     val maxCornerG: Double,
     val autoStarted: Boolean,
-    val inProgress: Boolean
+    val inProgress: Boolean,
+    val note: String = "",
+    /** Auto recording that didn't look like a ride; waiting for Keep / Discard. */
+    val pending: Boolean = false
 ) {
     val durationS get() = (endMs - startMs) / 1000.0
     val avgMovingSpeedMps get() = if (movingS > 1) distanceM / movingS else 0.0
@@ -89,6 +103,7 @@ data class RideSummary(
         .put("maxLeanLeftDeg", maxLeanLeftDeg).put("maxLeanRightDeg", maxLeanRightDeg)
         .put("maxBrakeG", maxBrakeG).put("maxAccelG", maxAccelG).put("maxCornerG", maxCornerG)
         .put("autoStarted", autoStarted).put("inProgress", inProgress)
+        .put("note", note).put("pending", pending)
 
     companion object {
         fun fromJson(j: JSONObject) = RideSummary(
@@ -96,7 +111,8 @@ data class RideSummary(
             j.optDouble("distanceM", 0.0), j.optDouble("movingS", 0.0), j.optDouble("maxSpeedMps", 0.0),
             j.optDouble("maxLeanLeftDeg", 0.0), j.optDouble("maxLeanRightDeg", 0.0),
             j.optDouble("maxBrakeG", 0.0), j.optDouble("maxAccelG", 0.0), j.optDouble("maxCornerG", 0.0),
-            j.optBoolean("autoStarted", false), j.optBoolean("inProgress", false)
+            j.optBoolean("autoStarted", false), j.optBoolean("inProgress", false),
+            j.optString("note", ""), j.optBoolean("pending", false)
         )
     }
 }
@@ -132,6 +148,30 @@ object RideStore {
     fun delete(ctx: Context, id: String) {
         dir(ctx, id).deleteRecursively()
     }
+
+    fun update(ctx: Context, id: String, change: (RideSummary) -> RideSummary) {
+        val d = dir(ctx, id)
+        val s = load(d) ?: return
+        save(d, change(s))
+    }
+}
+
+/** Short history of auto-start events, shown in Settings to explain what happened. */
+object AutoStartLog {
+    private const val MAX = 60
+
+    fun add(ctx: Context, msg: String) {
+        try {
+            val f = File(ctx.filesDir, "autostart.log")
+            val stamp = SimpleDateFormat("MMM d h:mm a", Locale.US).format(Date())
+            val lines = (if (f.exists()) f.readLines() else emptyList()) + "$stamp  $msg"
+            f.writeText(lines.takeLast(MAX).joinToString("\n") + "\n")
+        } catch (_: Exception) {}
+    }
+
+    fun read(ctx: Context): List<String> = try {
+        File(ctx.filesDir, "autostart.log").readLines().filter { it.isNotBlank() }.reversed()
+    } catch (e: Exception) { emptyList() }
 }
 
 object Units {
@@ -153,6 +193,21 @@ object Units {
         return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
         else String.format(Locale.US, "%d:%02d", m, sec)
     }
+
+    /** Short duration: h:mm for an hour or more, m:ss otherwise. */
+    fun durationShort(s: Double): String {
+        val t = s.toLong().coerceAtLeast(0)
+        return if (t >= 3600) String.format(Locale.US, "%d:%02d", t / 3600, (t % 3600) / 60)
+        else String.format(Locale.US, "%d:%02d", t / 60, t % 60)
+    }
+
+    fun hours(s: Double): String {
+        val t = (s / 60).toLong()
+        return String.format(Locale.US, "%,d:%02d", t / 60, t % 60)
+    }
+
+    fun distanceValue(m: Double, metric: Boolean) = if (metric) m / 1000.0 else m / 1609.344
+    fun distanceUnit(metric: Boolean) = if (metric) "km" else "mi"
 
     fun g(v: Double) = String.format(Locale.US, "%.2f g", v)
     fun deg(v: Double) = "${v.roundToInt()}°"

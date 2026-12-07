@@ -16,12 +16,15 @@ import android.widget.TextView
 
 /** Accent colours chosen to read on both light and dark backgrounds. */
 object Palette {
+    /** Main accent. */
+    val TEAL = Color.rgb(20, 184, 166)
+    val TEAL_LIGHT = Color.rgb(45, 212, 191)
     val ORANGE = Color.rgb(249, 115, 22)
     val BLUE = Color.rgb(59, 130, 246)
     val GREEN = Color.rgb(34, 160, 80)
     val RED = Color.rgb(230, 60, 60)
     val PURPLE = Color.rgb(150, 90, 230)
-    val TEAL = Color.rgb(20, 160, 160)
+    val SEA = Color.rgb(20, 160, 160)
     val AMBER = Color.rgb(217, 150, 10)
     val PINK = Color.rgb(219, 70, 140)
 }
