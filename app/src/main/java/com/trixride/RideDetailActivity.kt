@@ -290,16 +290,21 @@ class RideDetailActivity : Activity() {
     }
 
     private fun buildTiles(s: RideSummary, metric: Boolean) {
+        val d = data
+        val th = prefs.leanThreshold
+        val corners = d?.leanStats(th.toFloat())?.total ?: 0
+        val dist = Units.distanceValue(s.distanceM, metric)
+        val perUnit = if (dist > 0.1) corners / dist else 0.0
         val tiles = listOf(
             statTile(Units.distance(s.distanceM, metric), "Distance", Palette.BLUE),
-            statTile(Units.duration(s.movingS), "Moving time", Palette.TEAL),
-            statTile(Units.duration(s.durationS), "Total time", Palette.TEAL),
-            statTile(Units.speed(s.maxSpeedMps, metric), "Top speed", Palette.RED),
             statTile(Units.speed(s.avgMovingSpeedMps, metric), "Avg speed", Palette.PURPLE),
             statTile(climbText(metric), "Climb", Palette.GREEN),
-            statTile(Units.g(s.maxBrakeG), "Max braking", Palette.PINK),
-            statTile(Units.g(s.maxAccelG), "Max accel", Palette.AMBER),
-            statTile(Units.g(s.maxCornerG), "Max cornering", Palette.TEAL_LIGHT)
+            statTile(Units.duration(s.durationS), "Total time", Palette.TEAL),
+            statTile(Units.duration(s.movingS), "Moving time", Palette.TEAL),
+            statTile("${((d?.timeAtLeanShare() ?: 0.0) * 100).roundToInt()}%", "Time at lean", Palette.ORANGE),
+            statTile(corners.toString(), "Corners", Palette.TEAL_LIGHT),
+            statTile(String.format(Locale.US, "%.1f/%s", perUnit, Units.distanceUnit(metric)), "Curves per " + (if (metric) "km" else "mile"), Palette.TEAL_LIGHT),
+            statTile((d?.smoothness() ?: 0).toString(), "Smoothness", Palette.AMBER)
         )
         body.addView(card(10).apply { addView(tileGrid(tiles, 3), matchWrap()) })
     }
@@ -480,20 +485,20 @@ class RideDetailActivity : Activity() {
         fun maxIdx(n: Int, v: (Int) -> Double) = (0 until n).maxByOrNull(v) ?: 0
         val topIdx = maxIdx(d.points.size) { d.fixSpeed[it].toDouble() }
         val leanIdx = maxIdx(d.points.size) { abs(d.fixLean[it]).toDouble() }
-        val curveIdx = if (lean.longestSeconds > 0) d.fixIndexAtMin(lean.longestAtMin) else -1
         val brakeIdx = d.fixIndexAtMin(d.hardestBrakeAtMin())
-        val highIdx = maxIdx(d.points.size) { if (d.fixAlt[it].isNaN()) -1e9 else d.fixAlt[it] }
+        val accelIdx = d.fixIndexAtMin(d.hardestAccelAtMin())
+        val cornerIdx = d.fixIndexAtMin(d.maxCornerAtMin())
+        val (flickRate, flickAt) = d.quickestFlick()
+        val flickIdx = if (flickRate > 0) d.fixIndexAtMin(flickAt) else -1
         val deep = if (s.maxLeanRightDeg >= s.maxLeanLeftDeg) "R ${Units.deg(s.maxLeanRightDeg)}" else "L ${Units.deg(s.maxLeanLeftDeg)}"
-        val high = d.fixAlt[highIdx]
         class H(val value: String, val label: String, val color: Int, val idx: Int)
         val items = listOf(
             H(Units.speed(s.maxSpeedMps, metric), "Top speed", Palette.RED, topIdx),
             H(deep, "Deepest lean", Palette.ORANGE, leanIdx),
-            H(if (curveIdx >= 0) String.format(Locale.US, "%.1f s", lean.longestSeconds) else "–", "Longest curve", Palette.TEAL_LIGHT, curveIdx),
             H(Units.g(s.maxBrakeG), "Hardest braking", Palette.PINK, brakeIdx),
-            H(if (high.isNaN()) "–" else if (metric) String.format(Locale.US, "%,.0f m", high)
-                else String.format(Locale.US, "%,.0f ft", high / Life.FT), "High point", Color.rgb(139, 92, 246), if (high.isNaN()) -1 else highIdx),
-            H(lean.total.toString(), "Corners", Palette.BLUE, -1)
+            H(Units.g(s.maxAccelG), "Max accel", Palette.AMBER, accelIdx),
+            H(Units.g(s.maxCornerG), "Max cornering", Palette.TEAL_LIGHT, cornerIdx),
+            H(if (flickIdx >= 0) "${flickRate.roundToInt()}°/s" else "–", "Quickest flick", Color.rgb(139, 92, 246), flickIdx)
         )
         profile.setData(d.fixDistM, d.fixAlt, d.fixSpeed, items.map { it.idx }.filter { it >= 0 }.toIntArray(),
             Units.distance(d.fixDistM.lastOrNull() ?: 0.0, metric))
@@ -680,6 +685,61 @@ class RideData(
             if (fixTime[mid] < target) lo = mid + 1 else hi = mid
         }
         return if (lo > 0 && abs(fixTime[lo - 1] - target) < abs(fixTime[lo] - target)) lo - 1 else lo
+    }
+
+    /** Minutes from the start of the hardest acceleration at riding speed. */
+    fun hardestAccelAtMin(): Float {
+        var best = 0f; var at = 0f
+        for (i in longG.indices) if (speed[i] > 2f && longG[i] > best) { best = longG[i]; at = tMin[i] }
+        return at
+    }
+
+    /** Minutes from the start of the strongest cornering force at riding speed. */
+    fun maxCornerAtMin(): Float {
+        var best = 0f; var at = 0f
+        for (i in cornerG.indices) if (speed[i] > RideRecorder.MIN_STAT_SPEED && abs(cornerG[i]) > best) { best = abs(cornerG[i]); at = tMin[i] }
+        return at
+    }
+
+    /** Share (0..1) of riding time spent leaned past [deg]. */
+    fun timeAtLeanShare(deg: Float = 20f): Double {
+        var moving = 0.0; var leaned = 0.0
+        for (i in 1 until lean.size) {
+            if (speed[i] <= RideRecorder.MIN_STAT_SPEED) continue
+            val dt = ((tMin[i] - tMin[i - 1]) * 60.0).coerceIn(0.0, 1.0)
+            moving += dt
+            if (abs(lean[i]) >= deg) leaned += dt
+        }
+        return if (moving > 0) leaned / moving else 0.0
+    }
+
+    /**
+     * Smoothness 0–100 from how hard you braked and accelerated: uses the 90th percentile of
+     * |acceleration| while moving, so a single hard stop doesn't ruin the score.
+     */
+    fun smoothness(): Int {
+        val v = ArrayList<Float>()
+        for (i in longG.indices) if (speed[i] > 2f) v.add(abs(longG[i]))
+        if (v.size < 20) return 0
+        v.sort()
+        val p90 = v[(v.size * 0.9).toInt().coerceAtMost(v.size - 1)]
+        return (100 * (1 - ((p90 - 0.08f) / 0.4f).coerceIn(0f, 1f))).toInt()
+    }
+
+    /** Fastest switch from one side to the other: degrees per second and when (minutes). */
+    fun quickestFlick(): Pair<Double, Float> {
+        var best = 0.0; var at = 0f
+        val w = 5   // ~0.5 s at 10 Hz
+        for (i in 0 until lean.size - w) {
+            val a = lean[i]; val b = lean[i + w]
+            if (abs(a) < 8f || abs(b) < 8f || a * b >= 0f) continue
+            if (speed[i] <= RideRecorder.MIN_STAT_SPEED || speed[i + w] <= RideRecorder.MIN_STAT_SPEED) continue
+            val dt = ((tMin[i + w] - tMin[i]) * 60.0)
+            if (dt <= 0.2 || dt > 1.5) continue
+            val rate = abs(b - a) / dt
+            if (rate > best) { best = rate; at = (tMin[i] + tMin[i + w]) / 2 }
+        }
+        return best to at
     }
 
     /** Minutes from the start of the hardest braking at riding speed. */
