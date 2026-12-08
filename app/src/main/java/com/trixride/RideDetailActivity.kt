@@ -468,7 +468,7 @@ class RideDetailActivity : Activity() {
     }
 
     private fun clearTileSelection() {
-        selectedTile?.let { (it.tag as? Int)?.let { color -> it.background = roundRect(withAlpha(color, 0x2E), 12) } }
+        selectedTile?.let { (it.tag as? Int)?.let { color -> it.background = roundRect(withAlpha(color, 0x24), 12) } }
         selectedTile = null
     }
 
@@ -497,36 +497,22 @@ class RideDetailActivity : Activity() {
         )
         profile.setData(d.fixDistM, d.fixAlt, d.fixSpeed, items.map { it.idx }.filter { it >= 0 }.toIntArray(),
             Units.distance(d.fixDistM.lastOrNull() ?: 0.0, metric))
-        for (group in items.chunked(3)) {
-            highlightBox.addView(row().apply {
-                setPadding(0, dp(8), 0, 0)
-                group.forEachIndexed { k, h ->
-                    val tile = column(0).apply {
-                        setPadding(dp(9), dp(7), dp(9), dp(8))
-                        tag = h.color
-                        background = roundRect(withAlpha(h.color, 0x2E), 12)
-                        addView(TextView(context).apply { text = h.value; textSize = 14.5f; typeface = Fonts.medium; setTextColor(h.color); maxLines = 1 })
-                        addView(TextView(context).apply {
-                            text = h.label; textSize = 11f; typeface = Fonts.medium; maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        })
+        // Same tile style as the overview stats: caption on top, value below
+        val tiles = items.map { h ->
+            statTile(h.value, h.label, h.color).also { tile ->
+                tile.tag = h.color
+                if (h.idx >= 0) tile.setOnClickListener {
+                    clearTileSelection()
+                    tile.background = GradientDrawable().apply {
+                        setColor(withAlpha(h.color, 0x24)); cornerRadius = dp(12).toFloat(); setStroke(dp(2), Color.WHITE)
                     }
-                    if (h.idx >= 0) tile.setOnClickListener {
-                        clearTileSelection()
-                        tile.background = GradientDrawable().apply {
-                            setColor(withAlpha(h.color, 0x2E)); cornerRadius = dp(12).toFloat(); setStroke(dp(2), Color.WHITE)
-                        }
-                        selectedTile = tile
-                        showPoint(h.idx, h.label)
-                        map.controller.animateTo(d.points[h.idx], 15.0, 600L)
-                    }
-                    addView(tile, weighted().apply {
-                        if (k > 0) marginStart = dp(3)
-                        if (k < 2) marginEnd = dp(3)
-                    })
+                    selectedTile = tile
+                    showPoint(h.idx, h.label)
+                    map.controller.animateTo(d.points[h.idx], 15.0, 600L)
                 }
-            }, matchWrap())
+            }
         }
+        highlightBox.addView(tileGrid(tiles, 3), matchWrap().apply { topMargin = dp(2) })
     }
 
     private fun fillHeaderMedals() {
