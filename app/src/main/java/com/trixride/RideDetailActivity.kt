@@ -2,6 +2,10 @@ package com.trixride
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
@@ -48,8 +52,13 @@ class RideDetailActivity : Activity() {
     private lateinit var map: MapView
     private lateinit var speedToggle: TextView
     private lateinit var leanToggle: TextView
-    private lateinit var speedChart: ChartView
-    private lateinit var accelChart: ChartView
+    private lateinit var profile: ProfileView
+    private lateinit var readout: TextView
+    private lateinit var highlightBox: LinearLayout
+    private lateinit var headerMedals: LinearLayout
+    private val marker = PositionMarker()
+    private var rideMedals: List<EarnedMedal> = emptyList()
+    private var selectedTile: View? = null
     private var noteEdit: EditText? = null
     private var colorByLean = false
 
@@ -97,9 +106,13 @@ class RideDetailActivity : Activity() {
                 false
             }
         }
-        mapCard.addView(map, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)).apply {
+        mapCard.addView(map, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)).apply {
             topMargin = dp(8)
         })
+        profile = ProfileView(this).apply { onScrub = { i -> showPoint(i, null); clearTileSelection() } }
+        mapCard.addView(profile, matchWrap().apply { topMargin = dp(6) })
+        readout = TextView(this).apply { textSize = 12.5f; typeface = Fonts.medium; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) }
+        mapCard.addView(readout, matchWrap())
         mapCard.addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, 0)
@@ -113,21 +126,14 @@ class RideDetailActivity : Activity() {
             addView(TextView(context).apply { text = " High"; textSize = 11f })
             addView(TextView(context).apply { text = "   © OpenStreetMap"; textSize = 10f; setTextColor(0xFF8A8A8A.toInt()) })
         }, matchWrap())
+        highlightBox = column(0)
+        mapCard.addView(highlightBox, matchWrap())
         c.addView(mapCard)
 
         // ---- Stats, lean section (filled after loading) ----
         body = column(0)
         body.addView(label("Loading…", 14f))
         c.addView(body, matchWrap())
-
-        // ---- Speed and braking graphs ----
-        speedChart = ChartView(this)
-        accelChart = ChartView(this)
-        c.addView(card().apply {
-            addView(sectionTitle("Speed and braking"))
-            addView(speedChart, matchWrap())
-            addView(accelChart, matchWrap())
-        })
 
         // ---- Notes ----
         val notesCard = card()
@@ -158,9 +164,13 @@ class RideDetailActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(c) })
         updateToggles()
 
+        val app = applicationContext
         Thread {
             val d = RideData.load(File(RideStore.dir(this, rideId), "samples.csv"))
-            runOnUiThread { data = d; show() }
+            val earned = try {
+                Medals.evaluate(loadAllRides(app)).earned.values.filter { it.rideId == rideId }
+            } catch (e: Exception) { emptyList() }
+            runOnUiThread { data = d; rideMedals = earned; show(); fillHeaderMedals() }
         }.start()
     }
 
@@ -211,11 +221,18 @@ class RideDetailActivity : Activity() {
 
         if (s != null) buildTiles(s, metric)
         buildLeanSection(d, s, metric)
+        body.addView(card().apply {
+            addView(sectionTitle("Traction circle"))
+            addView(TextView(context).apply { text = "Every moment of braking, accelerating and cornering."; textSize = 12.5f })
+            addView(TractionView(context).apply { setData(d.cornerG, d.longG, d.speed) }, matchWrap().apply { topMargin = dp(6) })
+            addView(TextView(context).apply {
+                text = "Wider = harder cornering · lower = harder braking"; textSize = 12f; gravity = Gravity.CENTER
+            }, matchWrap())
+        })
 
-        val sp = FloatArray(d.speed.size) { Units.speedValue(d.speed[it].toDouble(), metric).toFloat() }
-        speedChart.setData("Speed", " ${Units.speedUnit(metric)}", d.tMin, sp, false, Palette.BLUE)
-        accelChart.setData("Acceleration (+) and braking (−)", " g", d.tMin, d.longG, true, Palette.GREEN)
+        buildHighlights(d, s, metric)
         drawRoute()
+        if (d.points.isNotEmpty()) showPoint(0, null)
     }
 
     private fun buildHeader(s: RideSummary) {
@@ -228,11 +245,20 @@ class RideDetailActivity : Activity() {
             else -> "night"
         }
         val box = column(16).apply { background = roundRect(withAlpha(Palette.TEAL, 0x33), 20) }
-        box.addView(TextView(this).apply {
-            text = "$day $part ride"
-            textSize = 22f
-            typeface = Fonts.medium
-        })
+        headerMedals = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { showRideMedals() }
+        }
+        box.addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(context).apply {
+                text = "$day $part ride"
+                textSize = 22f
+                typeface = Fonts.medium
+            }, weighted())
+            addView(headerMedals)
+        }, matchWrap())
         val start = SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(s.startMs))
         val end = SimpleDateFormat("h:mm a", Locale.US).format(Date(s.endMs))
         box.addView(TextView(this).apply { text = "$start – $end"; textSize = 13f })
@@ -251,7 +277,7 @@ class RideDetailActivity : Activity() {
                 addView(pill("Keep", true) {
                     RideDecisionReceiver.keep(this@RideDetailActivity, rideId)
                     summary = summary?.copy(pending = false)
-                    header.removeAllViews(); summary?.let { buildHeader(it) }
+                    header.removeAllViews(); summary?.let { buildHeader(it) }; fillHeaderMedals()
                 })
                 addView(View(context), LinearLayout.LayoutParams(dp(10), 1))
                 addView(pill("Discard", false) {
@@ -337,16 +363,9 @@ class RideDetailActivity : Activity() {
                 LinearLayout.LayoutParams(0, dp(10), if (none) 1f else r))
         }, matchWrap())
 
-        // Depth breakdown
-        lc.addView(label("By depth", 13f, bold = true).apply { setPadding(0, dp(12), 0, dp(2)) })
-        val bands = listOf(20, 30, 40, 45).map { it to d.leanStats(it.toFloat()).total }
-        val maxCount = bands.maxOf { it.second }
-        val bandColors = listOf(Palette.GREEN, Palette.AMBER, Palette.ORANGE, Palette.RED)
-        bands.forEachIndexed { i, (deg, n) -> lc.addView(barRow("$deg°+", n, maxCount, bandColors[i]), matchWrap()) }
-
-        // Smoothed graph
-        lc.addView(label("Over the ride", 13f, bold = true).apply { setPadding(0, dp(12), 0, dp(4)) })
-        lc.addView(LeanChartView(this).apply { setData(d.tMin, d.lean, d.speed, th) }, matchWrap())
+        // Where the lean time went
+        lc.addView(label("Where you spent your lean", 13f, bold = true).apply { setPadding(0, dp(14), 0, dp(4)) })
+        lc.addView(LeanDistView(this).apply { setData(d.lean, d.speed, d.tMin) }, matchWrap())
 
         // Facts as small two-column tiles
         val facts = mutableListOf<Pair<String, String>>()
@@ -413,6 +432,7 @@ class RideDetailActivity : Activity() {
             bucketPts.add(d.points[i])
         }
         flush()
+        map.overlays.add(marker)
         map.invalidate()
 
         val box = BoundingBox.fromGeoPoints(d.points)
@@ -427,18 +447,140 @@ class RideDetailActivity : Activity() {
         }
     }
 
-    /** 0..9 -> magenta (slow / upright), violet, blue, light cyan (fast / deep lean). */
-    private fun colorFor(bucket: Int): Int {
-        val stops = arrayOf(
-            intArrayOf(192, 38, 211), intArrayOf(124, 58, 237), intArrayOf(37, 99, 235), intArrayOf(103, 232, 249)
+    /** 0..9 -> magenta (slow / upright) … light cyan (fast / deep lean). */
+    private fun colorFor(bucket: Int): Int = routeColor(bucket / 9f)
+
+    // ------------------------------------------------------------------ profile, highlights, medals
+
+    private fun showPoint(i: Int, label: String?) {
+        val d = data ?: return
+        if (i !in d.points.indices) return
+        val metric = prefs.metric
+        marker.point = d.points[i]
+        map.invalidate()
+        profile.setCursor(i)
+        val alt = d.fixAlt[i]
+        val altText = if (alt.isNaN()) "" else " · " + (if (metric) String.format(Locale.US, "%,.0f m", alt)
+            else String.format(Locale.US, "%,.0f ft", alt / Life.FT))
+        readout.text = (if (label != null) "$label · " else "") +
+            String.format(Locale.US, "%s %.1f", if (metric) "Km" else "Mile", Units.distanceValue(d.fixDistM[i], metric)) +
+            " · " + Units.speed(d.fixSpeed[i].toDouble(), metric) + altText
+    }
+
+    private fun clearTileSelection() {
+        selectedTile?.let { (it.tag as? Int)?.let { color -> it.background = roundRect(withAlpha(color, 0x2E), 12) } }
+        selectedTile = null
+    }
+
+    private fun buildHighlights(d: RideData, s: RideSummary?, metric: Boolean) {
+        highlightBox.removeAllViews()
+        if (d.points.isEmpty() || s == null) return
+        val th = prefs.leanThreshold
+        val lean = d.leanStats(th.toFloat())
+        fun maxIdx(n: Int, v: (Int) -> Double) = (0 until n).maxByOrNull(v) ?: 0
+        val topIdx = maxIdx(d.points.size) { d.fixSpeed[it].toDouble() }
+        val leanIdx = maxIdx(d.points.size) { abs(d.fixLean[it]).toDouble() }
+        val curveIdx = if (lean.longestSeconds > 0) d.fixIndexAtMin(lean.longestAtMin) else -1
+        val brakeIdx = d.fixIndexAtMin(d.hardestBrakeAtMin())
+        val highIdx = maxIdx(d.points.size) { if (d.fixAlt[it].isNaN()) -1e9 else d.fixAlt[it] }
+        val deep = if (s.maxLeanRightDeg >= s.maxLeanLeftDeg) "R ${Units.deg(s.maxLeanRightDeg)}" else "L ${Units.deg(s.maxLeanLeftDeg)}"
+        val high = d.fixAlt[highIdx]
+        class H(val value: String, val label: String, val color: Int, val idx: Int)
+        val items = listOf(
+            H(Units.speed(s.maxSpeedMps, metric), "Top speed", Palette.RED, topIdx),
+            H(deep, "Deepest lean", Palette.ORANGE, leanIdx),
+            H(if (curveIdx >= 0) String.format(Locale.US, "%.1f s", lean.longestSeconds) else "–", "Longest curve", Palette.TEAL_LIGHT, curveIdx),
+            H(Units.g(s.maxBrakeG), "Hardest braking", Palette.PINK, brakeIdx),
+            H(if (high.isNaN()) "–" else if (metric) String.format(Locale.US, "%,.0f m", high)
+                else String.format(Locale.US, "%,.0f ft", high / Life.FT), "High point", Color.rgb(139, 92, 246), if (high.isNaN()) -1 else highIdx),
+            H(lean.total.toString(), "Corners", Palette.BLUE, -1)
         )
-        val x = (bucket / 9f).coerceIn(0f, 1f) * (stops.size - 1)
-        val i = minOf(x.toInt(), stops.size - 2)
-        val k = x - i
-        val a = stops[i]; val b = stops[i + 1]
-        return Color.rgb(
-            (a[0] + (b[0] - a[0]) * k).toInt(), (a[1] + (b[1] - a[1]) * k).toInt(), (a[2] + (b[2] - a[2]) * k).toInt()
-        )
+        profile.setData(d.fixDistM, d.fixAlt, d.fixSpeed, items.map { it.idx }.filter { it >= 0 }.toIntArray(),
+            Units.distance(d.fixDistM.lastOrNull() ?: 0.0, metric))
+        for (group in items.chunked(3)) {
+            highlightBox.addView(row().apply {
+                setPadding(0, dp(8), 0, 0)
+                group.forEachIndexed { k, h ->
+                    val tile = column(0).apply {
+                        setPadding(dp(9), dp(7), dp(9), dp(8))
+                        tag = h.color
+                        background = roundRect(withAlpha(h.color, 0x2E), 12)
+                        addView(TextView(context).apply { text = h.value; textSize = 14.5f; typeface = Fonts.medium; setTextColor(h.color); maxLines = 1 })
+                        addView(TextView(context).apply {
+                            text = h.label; textSize = 11f; typeface = Fonts.medium; maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                    }
+                    if (h.idx >= 0) tile.setOnClickListener {
+                        clearTileSelection()
+                        tile.background = GradientDrawable().apply {
+                            setColor(withAlpha(h.color, 0x2E)); cornerRadius = dp(12).toFloat(); setStroke(dp(2), Color.WHITE)
+                        }
+                        selectedTile = tile
+                        showPoint(h.idx, h.label)
+                        map.controller.animateTo(d.points[h.idx], 15.0, 600L)
+                    }
+                    addView(tile, weighted().apply {
+                        if (k > 0) marginStart = dp(3)
+                        if (k < 2) marginEnd = dp(3)
+                    })
+                }
+            }, matchWrap())
+        }
+    }
+
+    private fun fillHeaderMedals() {
+        if (!::headerMedals.isInitialized) return
+        headerMedals.removeAllViews()
+        val list = rideMedals.sortedBy { it.medal.tier.ordinal }.reversed()
+        for (e in list.take(3)) headerMedals.addView(MedalView(this, 18).apply { tier = e.medal.tier; this.earned = true },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(2) })
+        if (list.size > 3) headerMedals.addView(TextView(this).apply {
+            text = "+${list.size - 3}"; textSize = 11.5f; typeface = Fonts.medium; setPadding(dp(3), 0, 0, 0)
+        })
+    }
+
+    private fun showRideMedals() {
+        if (rideMedals.isEmpty()) return
+        val dlg = Dialog(this)
+        val content = column(16).apply { background = roundRect(Color.rgb(35, 35, 35), 22) }
+        content.addView(TextView(this).apply { text = "Medals from this ride"; textSize = 18f; typeface = Fonts.medium })
+        summary?.let { s ->
+            content.addView(TextView(this).apply {
+                text = rideName(s.startMs) + " · " + SimpleDateFormat("MMM d", Locale.US).format(Date(s.startMs))
+                textSize = 12.5f; setPadding(0, dp(2), 0, dp(6))
+            })
+        }
+        for (e in rideMedals.sortedBy { it.medal.tier.ordinal }.reversed()) {
+            content.addView(View(this).apply { setBackgroundColor(0x33888888) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+            content.addView(row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+                addView(MedalView(context, 36).apply { tier = e.medal.tier; this.earned = true })
+                addView(column(0).apply {
+                    setPadding(dp(12), 0, 0, 0)
+                    addView(TextView(context).apply { text = e.medal.name; textSize = 14.5f; typeface = Fonts.medium })
+                    val tier = e.medal.tier.name.lowercase().replaceFirstChar { it.uppercase() }
+                    addView(TextView(context).apply { text = "$tier · ${e.medal.desc}"; textSize = 12.5f })
+                }, weighted())
+            }, matchWrap())
+        }
+        content.addView(row().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(10), 0, dp(4))
+            addView(pill("See all medals", false) {
+                dlg.dismiss()
+                startActivity(Intent(this@RideDetailActivity, LifetimeActivity::class.java).putExtra(LifetimeActivity.EXTRA_MEDALS, true))
+            })
+        }, matchWrap())
+        dlg.setContentView(ScrollView(this).apply { addView(content) })
+        dlg.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dlg.show()
     }
 
     // ------------------------------------------------------------------ export / delete
@@ -502,7 +644,11 @@ class RideDetailActivity : Activity() {
 }
 
 /** Result of counting distinct leans past a threshold. */
-data class LeanStats(val left: Int, val right: Int, val secondsAbove: Double, val longestSeconds: Double) {
+data class LeanStats(
+    val left: Int, val right: Int, val secondsAbove: Double, val longestSeconds: Double,
+    /** Minutes from the start to the middle of the longest lean. */
+    val longestAtMin: Float = 0f
+) {
     val total get() = left + right
 }
 
@@ -516,8 +662,47 @@ class RideData(
     val fixSpeed: FloatArray,
     val fixLean: FloatArray,
     val fixAlt: DoubleArray,
-    val fixTime: LongArray
+    val fixTime: LongArray,
+    val cornerG: FloatArray,
+    /** Epoch time of the first sample. */
+    val startTimeMs: Long
 ) {
+    /** Distance from the start at each GPS fix, in metres (ignores jitter while stopped). */
+    val fixDistM: DoubleArray by lazy {
+        val out = DoubleArray(points.size)
+        val res = FloatArray(1)
+        for (i in 1 until points.size) {
+            var step = 0.0
+            if (fixSpeed[i] > 1f) {
+                android.location.Location.distanceBetween(
+                    points[i - 1].latitude, points[i - 1].longitude, points[i].latitude, points[i].longitude, res
+                )
+                if (res[0] < 500f) step = res[0].toDouble()
+            }
+            out[i] = out[i - 1] + step
+        }
+        out
+    }
+
+    /** GPS fix nearest to a moment given in minutes from the start. */
+    fun fixIndexAtMin(tm: Float): Int {
+        if (fixTime.isEmpty()) return -1
+        val target = startTimeMs + (tm * 60000f).toLong()
+        var lo = 0; var hi = fixTime.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (fixTime[mid] < target) lo = mid + 1 else hi = mid
+        }
+        return if (lo > 0 && abs(fixTime[lo - 1] - target) < abs(fixTime[lo] - target)) lo - 1 else lo
+    }
+
+    /** Minutes from the start of the hardest braking at riding speed. */
+    fun hardestBrakeAtMin(): Float {
+        var best = 0f; var at = 0f
+        for (i in longG.indices) if (speed[i] > 2f && -longG[i] > best) { best = -longG[i]; at = tMin[i] }
+        return at
+    }
+
     /** Total climb in metres, smoothed so GPS altitude noise doesn't add up. */
     val climbM: Double by lazy {
         var climb = 0.0
@@ -538,11 +723,12 @@ class RideData(
     fun leanStats(thresholdDeg: Float): LeanStats {
         var left = 0; var right = 0
         var above = 0.0; var longest = 0.0
-        var dir = 0; var n = 0; var eventStart = 0f
+        var dir = 0; var n = 0; var eventStart = 0f; var longestAt = 0f
         fun close(endT: Float) {
             if (dir != 0 && n >= 3) {
                 if (dir > 0) right++ else left++
-                longest = maxOf(longest, ((endT - eventStart) * 60f).toDouble())
+                val len = ((endT - eventStart) * 60f).toDouble()
+                if (len > longest) { longest = len; longestAt = (eventStart + endT) / 2 }
             }
             dir = 0; n = 0
         }
@@ -559,14 +745,14 @@ class RideData(
             if (past) { dir = if (v > 0) 1 else -1; n = 1; eventStart = tMin[i] }
         }
         if (lean.isNotEmpty()) close(tMin[lean.size - 1])
-        return LeanStats(left, right, above, longest)
+        return LeanStats(left, right, above, longest, longestAt)
     }
 
     companion object {
         fun load(file: File): RideData {
             val t = ArrayList<Float>(); val sp = ArrayList<Float>(); val ln = ArrayList<Float>(); val lg = ArrayList<Float>()
             val pts = ArrayList<GeoPoint>(); val fsp = ArrayList<Float>(); val fln = ArrayList<Float>()
-            val falt = ArrayList<Double>(); val ftime = ArrayList<Long>()
+            val falt = ArrayList<Double>(); val ftime = ArrayList<Long>(); val cg = ArrayList<Float>()
             var t0 = -1L
             if (file.exists()) file.bufferedReader().useLines { lines ->
                 lines.drop(1).forEach { line ->
@@ -576,7 +762,7 @@ class RideData(
                     if (t0 < 0) t0 = time
                     val speed = f[4].toFloatOrNull() ?: 0f
                     val lean = f[7].toFloatOrNull() ?: 0f
-                    t.add((time - t0) / 60000f); sp.add(speed); ln.add(lean); lg.add(f[8].toFloatOrNull() ?: 0f)
+                    t.add((time - t0) / 60000f); sp.add(speed); ln.add(lean); lg.add(f[8].toFloatOrNull() ?: 0f); cg.add(f[9].toFloatOrNull() ?: 0f)
                     if (f[6] == "1") {
                         val lat = f[1].toDoubleOrNull(); val lon = f[2].toDoubleOrNull()
                         if (lat != null && lon != null) {
@@ -588,7 +774,8 @@ class RideData(
             }
             return RideData(
                 t.toFloatArray(), sp.toFloatArray(), ln.toFloatArray(), lg.toFloatArray(),
-                pts, fsp.toFloatArray(), fln.toFloatArray(), falt.toDoubleArray(), ftime.toLongArray()
+                pts, fsp.toFloatArray(), fln.toFloatArray(), falt.toDoubleArray(), ftime.toLongArray(),
+                cg.toFloatArray(), if (t0 < 0) 0L else t0
             )
         }
     }
