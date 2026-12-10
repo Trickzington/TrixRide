@@ -201,10 +201,11 @@ class LeanDistView(context: Context) : View(context) {
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textColor; textSize = 10.5f * d; typeface = Fonts.medium }
     private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; typeface = Fonts.medium }
 
-    fun setData(lean: FloatArray, speed: FloatArray, tMin: FloatArray) {
+    fun setData(lean: FloatArray, speed: FloatArray, tMin: FloatArray, ok: BooleanArray? = null) {
         val l = DoubleArray(5); val r = DoubleArray(5)
         for (i in lean.indices) {
             if (speed[i] <= RideRecorder.MIN_STAT_SPEED) continue
+            if (ok != null && !ok[i]) continue
             val dt = if (i > 0) ((tMin[i] - tMin[i - 1]) * 60.0).coerceIn(0.0, 1.0) else 0.0
             val v = lean[i]
             val band = min((abs(v) / 10f).toInt(), 4)
@@ -270,8 +271,8 @@ class TractionView(context: Context) : View(context) {
     private val side = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; typeface = Fonts.medium }
     private val faint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GRAY; textSize = 9.5f * d; typeface = Fonts.regular }
 
-    fun setData(cornerG: FloatArray, longG: FloatArray, speed: FloatArray) {
-        val idx = cornerG.indices.filter { speed[it] > RideRecorder.MIN_STAT_SPEED }
+    fun setData(cornerG: FloatArray, longG: FloatArray, speed: FloatArray, ok: BooleanArray? = null) {
+        val idx = cornerG.indices.filter { speed[it] > RideRecorder.MIN_STAT_SPEED && (ok == null || ok[it]) }
         val step = max(1, idx.size / 900)
         val sel = idx.filterIndexed { k, _ -> k % step == 0 }
         // cornerG is + for left turns; show left turns on the left

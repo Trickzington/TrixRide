@@ -225,6 +225,8 @@ object Medals {
             val prefs = Prefs(ctx)
             val result = evaluate(loadAllRides(ctx))
             val stored = JSONObject(prefs.medalsJson)
+            // Drop medals that no longer hold (e.g. a bad lean reading was corrected)
+            for (id in stored.keys().asSequence().toList()) if (id !in result.earned) stored.remove(id)
             val newNames = ArrayList<String>()
             for ((id, e) in result.earned) {
                 if (!stored.has(id)) {

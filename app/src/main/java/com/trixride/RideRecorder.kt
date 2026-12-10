@@ -51,6 +51,9 @@ class RideRecorder(
     private var maxBrake = 0.0
     private var maxAccel = 0.0
     private var maxCorner = 0.0
+    // Recent lean values; a max only counts once it has been held for half a second
+    private val recent = ArrayDeque<Double>()
+    private var lastStatNs = 0L
 
     init {
         if (!autoStarted) begin()
@@ -63,7 +66,7 @@ class RideRecorder(
         startMs = System.currentTimeMillis()
         lastMovingElapsedMs = SystemClock.elapsedRealtime()
         writer = BufferedWriter(FileWriter(File(dir, "samples.csv")), 1 shl 16).apply {
-            write("time_ms,lat,lon,alt_m,speed_mps,gps_acc_m,new_fix,lean_deg,long_g,corner_g\n")
+            write("time_ms,lat,lon,alt_m,speed_mps,gps_acc_m,new_fix,lean_deg,long_g,corner_g,lean_ok\n")
         }
     }
 
@@ -75,13 +78,24 @@ class RideRecorder(
         fusion.onGyroscope(x, y, z, tNs)
         if (!started) return
         // Lean/g stats only count at real riding speed, so parking-lot manoeuvres are ignored
-        if (speed > MIN_STAT_SPEED) {
-            val lean = Math.toDegrees(fusion.leanSmoothRad)
-            if (lean > maxLeanRight) maxLeanRight = lean
-            if (-lean > maxLeanLeft) maxLeanLeft = -lean
+        if (speed > MIN_STAT_SPEED && fusion.leanOk) {
+            // sample at ~20 Hz into a 0.5 s window
+            if (tNs - lastStatNs >= 50_000_000L) {
+                lastStatNs = tNs
+                recent.addLast(Math.toDegrees(fusion.leanSmoothRad))
+                while (recent.size > 10) recent.removeFirst()
+                if (recent.size == 10) {
+                    val heldRight = recent.minOrNull() ?: 0.0   // lowest value in the window
+                    val heldLeft = -(recent.maxOrNull() ?: 0.0)
+                    if (heldRight > maxLeanRight) maxLeanRight = heldRight
+                    if (heldLeft > maxLeanLeft) maxLeanLeft = heldLeft
+                }
+            }
             maxCorner = max(maxCorner, abs(fusion.cornerG))
+        } else {
+            recent.clear()
         }
-        if (speed > 2.0) {
+        if (speed > 2.0 && fusion.mounted) {
             maxAccel = max(maxAccel, fusion.longG)
             maxBrake = max(maxBrake, -fusion.longG)
         }
@@ -140,8 +154,8 @@ class RideRecorder(
         sb.append(String.format(Locale.US, "%.2f,%.1f,%d,", speed, accuracy, if (newFix) 1 else 0))
         sb.append(
             String.format(
-                Locale.US, "%.1f,%.3f,%.3f\n",
-                Math.toDegrees(fusion.leanSmoothRad), fusion.longG, fusion.cornerG
+                Locale.US, "%.1f,%.3f,%.3f,%d\n",
+                Math.toDegrees(fusion.leanSmoothRad), fusion.longG, fusion.cornerG, if (fusion.leanOk) 1 else 0
             )
         )
         w.write(sb.toString())

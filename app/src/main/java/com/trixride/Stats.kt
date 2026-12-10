@@ -34,7 +34,7 @@ data class RideStats(
     }
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2   // 2: lean cleaning (off-mount, 65° cap, physics check)
         val THRESHOLDS = listOf(20, 25, 30, 35, 40, 45)
 
         fun fromJson(j: JSONObject): RideStats? {
@@ -69,18 +69,39 @@ data class RideStats(
 
 object StatsCache {
     /** Cached stats, computing (and saving) them if needed. Call off the main thread. */
-    fun get(ctx: Context, id: String): RideStats {
+    fun get(ctx: Context, id: String, preloaded: RideData? = null): RideStats {
         val dir = RideStore.dir(ctx, id)
         val f = File(dir, "stats.json")
         try {
             if (f.exists()) RideStats.fromJson(JSONObject(f.readText()))?.let { return it }
         } catch (_: Exception) {}
-        val stats = RideStats.compute(RideData.load(File(dir, "samples.csv")))
+        val data = preloaded ?: RideData.load(File(dir, "samples.csv"))
+        val stats = RideStats.compute(data)
         if (id != RideState.rideId) {
+            fixSummary(dir, data)
             try { f.writeText(stats.toJson().toString()) } catch (_: Exception) {}
         }
         return stats
     }
+
+    /** Recomputes lean / g maxima from the cleaned samples so impossible values are removed. */
+    private fun fixSummary(dir: File, d: RideData) {
+        val s = RideStore.load(dir) ?: return
+        if (s.cleanV >= CLEAN_VERSION || d.lean.isEmpty()) return
+        val (left, right) = d.heldMaxLean()
+        var corner = 0.0; var brake = 0.0; var accel = 0.0
+        for (i in d.lean.indices) {
+            if (!d.leanOk[i]) continue
+            if (d.speed[i] > RideRecorder.MIN_STAT_SPEED) corner = maxOf(corner, kotlin.math.abs(d.cornerG[i]).toDouble())
+            if (d.speed[i] > 2f) { brake = maxOf(brake, -d.longG[i].toDouble()); accel = maxOf(accel, d.longG[i].toDouble()) }
+        }
+        RideStore.save(dir, s.copy(
+            maxLeanLeftDeg = left, maxLeanRightDeg = right,
+            maxCornerG = corner, maxBrakeG = brake, maxAccelG = accel, cleanV = CLEAN_VERSION
+        ))
+    }
+
+    const val CLEAN_VERSION = 1
 }
 
 /** A finished ride plus its cached stats. */
@@ -89,7 +110,11 @@ data class RideAgg(val s: RideSummary, val st: RideStats)
 fun loadAllRides(ctx: Context, includePending: Boolean = false): List<RideAgg> =
     RideStore.list(ctx)
         .filter { it.id != RideState.rideId && (includePending || !it.pending) }
-        .map { RideAgg(it, StatsCache.get(ctx, it.id)) }
+        .map {
+            val st = StatsCache.get(ctx, it.id)
+            // Stats may have just corrected the summary, so read it again
+            RideAgg(RideStore.load(RideStore.dir(ctx, it.id)) ?: it, st)
+        }
 
 /**
  * Utah places for the place medals. A ride "visits" a place when one of its GPS points comes

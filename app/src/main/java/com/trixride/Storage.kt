@@ -92,7 +92,9 @@ data class RideSummary(
     val inProgress: Boolean,
     val note: String = "",
     /** Auto recording that didn't look like a ride; waiting for Keep / Discard. */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Version of the lean-cleaning pass applied to the stored maxima. */
+    val cleanV: Int = 0
 ) {
     val durationS get() = (endMs - startMs) / 1000.0
     val avgMovingSpeedMps get() = if (movingS > 1) distanceM / movingS else 0.0
@@ -103,7 +105,7 @@ data class RideSummary(
         .put("maxLeanLeftDeg", maxLeanLeftDeg).put("maxLeanRightDeg", maxLeanRightDeg)
         .put("maxBrakeG", maxBrakeG).put("maxAccelG", maxAccelG).put("maxCornerG", maxCornerG)
         .put("autoStarted", autoStarted).put("inProgress", inProgress)
-        .put("note", note).put("pending", pending)
+        .put("note", note).put("pending", pending).put("cleanV", cleanV)
 
     companion object {
         fun fromJson(j: JSONObject) = RideSummary(
@@ -112,7 +114,7 @@ data class RideSummary(
             j.optDouble("maxLeanLeftDeg", 0.0), j.optDouble("maxLeanRightDeg", 0.0),
             j.optDouble("maxBrakeG", 0.0), j.optDouble("maxAccelG", 0.0), j.optDouble("maxCornerG", 0.0),
             j.optBoolean("autoStarted", false), j.optBoolean("inProgress", false),
-            j.optString("note", ""), j.optBoolean("pending", false)
+            j.optString("note", ""), j.optBoolean("pending", false), j.optInt("cleanV", 0)
         )
     }
 }

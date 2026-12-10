@@ -38,6 +38,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 class RideDetailActivity : Activity() {
@@ -167,10 +169,17 @@ class RideDetailActivity : Activity() {
         val app = applicationContext
         Thread {
             val d = RideData.load(File(RideStore.dir(this, rideId), "samples.csv"))
+            try { StatsCache.get(app, rideId, d) } catch (_: Exception) {}
+            val fixed = RideStore.load(RideStore.dir(app, rideId))
             val earned = try {
                 Medals.evaluate(loadAllRides(app)).earned.values.filter { it.rideId == rideId }
             } catch (e: Exception) { emptyList() }
-            runOnUiThread { data = d; rideMedals = earned; show(); fillHeaderMedals() }
+            runOnUiThread {
+                if (fixed != null) summary = fixed
+                data = d; rideMedals = earned
+                header.removeAllViews(); summary?.let { buildHeader(it) }
+                show(); fillHeaderMedals()
+            }
         }.start()
     }
 
@@ -224,7 +233,7 @@ class RideDetailActivity : Activity() {
         body.addView(card().apply {
             addView(sectionTitle("Traction circle"))
             addView(TextView(context).apply { text = "Every moment of braking, accelerating and cornering."; textSize = 12.5f })
-            addView(TractionView(context).apply { setData(d.cornerG, d.longG, d.speed) }, matchWrap().apply { topMargin = dp(6) })
+            addView(TractionView(context).apply { setData(d.cornerG, d.longG, d.speed, d.leanOk) }, matchWrap().apply { topMargin = dp(6) })
             addView(TextView(context).apply {
                 text = "Wider = harder cornering · lower = harder braking"; textSize = 12f; gravity = Gravity.CENTER
             }, matchWrap())
@@ -337,6 +346,12 @@ class RideDetailActivity : Activity() {
         if (s != null) {
             lc.addView(LeanGaugeView(this).apply { setLean(s.maxLeanLeftDeg, s.maxLeanRightDeg) }, matchWrap())
         }
+        if (d.leanIgnoredS >= 3) {
+            lc.addView(TextView(this).apply {
+                text = "Lean data ignored for ${Units.duration(d.leanIgnoredS)} while the phone was off the mount or unsteady"
+                textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFF9A9A9A.toInt()); setPadding(0, dp(2), 0, dp(4))
+            }, matchWrap())
+        }
 
         // Counter: big number + left/right split
         lc.addView(row().apply {
@@ -370,7 +385,7 @@ class RideDetailActivity : Activity() {
 
         // Where the lean time went
         lc.addView(label("Where you spent your lean", 13f, bold = true).apply { setPadding(0, dp(14), 0, dp(4)) })
-        lc.addView(LeanDistView(this).apply { setData(d.lean, d.speed, d.tMin) }, matchWrap())
+        lc.addView(LeanDistView(this).apply { setData(d.lean, d.speed, d.tMin, d.leanOk) }, matchWrap())
 
         // Facts as small two-column tiles
         val facts = mutableListOf<Pair<String, String>>()
@@ -656,8 +671,29 @@ class RideData(
     val fixTime: LongArray,
     val cornerG: FloatArray,
     /** Epoch time of the first sample. */
-    val startTimeMs: Long
+    val startTimeMs: Long,
+    /** False where the lean reading was rejected (phone off the mount, glitch, impossible value). */
+    val leanOk: BooleanArray,
+    /** Seconds of riding where lean data was ignored. */
+    val leanIgnoredS: Double
 ) {
+    /** Deepest lean each way that was held for at least half a second (degrees, both positive). */
+    fun heldMaxLean(): Pair<Double, Double> {
+        var left = 0.0; var right = 0.0
+        val w = 5
+        for (i in 0..lean.size - w) {
+            var okAll = true; var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+            for (k in i until i + w) {
+                if (!leanOk[k] || speed[k] <= RideRecorder.MIN_STAT_SPEED) { okAll = false; break }
+                lo = min(lo, lean[k]); hi = max(hi, lean[k])
+            }
+            if (!okAll) continue
+            if (lo > 0) right = maxOf(right, lo.toDouble())
+            if (hi < 0) left = maxOf(left, -hi.toDouble())
+        }
+        return left to right
+    }
+
     /** Distance from the start at each GPS fix, in metres (ignores jitter while stopped). */
     val fixDistM: DoubleArray by lazy {
         val out = DoubleArray(points.size)
@@ -705,7 +741,7 @@ class RideData(
     fun timeAtLeanShare(deg: Float = 20f): Double {
         var moving = 0.0; var leaned = 0.0
         for (i in 1 until lean.size) {
-            if (speed[i] <= RideRecorder.MIN_STAT_SPEED) continue
+            if (speed[i] <= RideRecorder.MIN_STAT_SPEED || !leanOk[i]) continue
             val dt = ((tMin[i] - tMin[i - 1]) * 60.0).coerceIn(0.0, 1.0)
             moving += dt
             if (abs(lean[i]) >= deg) leaned += dt
@@ -733,6 +769,7 @@ class RideData(
         for (i in 0 until lean.size - w) {
             val a = lean[i]; val b = lean[i + w]
             if (abs(a) < 8f || abs(b) < 8f || a * b >= 0f) continue
+            if (!leanOk[i] || !leanOk[i + w] || !leanOk[i + w / 2]) continue
             if (speed[i] <= RideRecorder.MIN_STAT_SPEED || speed[i + w] <= RideRecorder.MIN_STAT_SPEED) continue
             val dt = ((tMin[i + w] - tMin[i]) * 60.0)
             if (dt <= 0.2 || dt > 1.5) continue
@@ -780,7 +817,7 @@ class RideData(
         }
         for (i in lean.indices) {
             val v = lean[i]
-            val moving = speed[i] > RideRecorder.MIN_STAT_SPEED
+            val moving = speed[i] > RideRecorder.MIN_STAT_SPEED && leanOk[i]
             val dt = if (i > 0) ((tMin[i] - tMin[i - 1]) * 60f).coerceIn(0f, 1f) else 0f
             val past = moving && abs(v) >= thresholdDeg
             if (past) above += dt
@@ -795,10 +832,13 @@ class RideData(
     }
 
     companion object {
+        const val MAX_LEAN_DEG = 65f
+
         fun load(file: File): RideData {
             val t = ArrayList<Float>(); val sp = ArrayList<Float>(); val ln = ArrayList<Float>(); val lg = ArrayList<Float>()
             val pts = ArrayList<GeoPoint>(); val fsp = ArrayList<Float>(); val fln = ArrayList<Float>()
             val falt = ArrayList<Double>(); val ftime = ArrayList<Long>(); val cg = ArrayList<Float>()
+            val okCol = ArrayList<Boolean>(); val fixRow = ArrayList<Int>()
             var t0 = -1L
             if (file.exists()) file.bufferedReader().useLines { lines ->
                 lines.drop(1).forEach { line ->
@@ -809,19 +849,42 @@ class RideData(
                     val speed = f[4].toFloatOrNull() ?: 0f
                     val lean = f[7].toFloatOrNull() ?: 0f
                     t.add((time - t0) / 60000f); sp.add(speed); ln.add(lean); lg.add(f[8].toFloatOrNull() ?: 0f); cg.add(f[9].toFloatOrNull() ?: 0f)
+                    okCol.add(f.size < 11 || f[10].trim() != "0")
                     if (f[6] == "1") {
                         val lat = f[1].toDoubleOrNull(); val lon = f[2].toDoubleOrNull()
                         if (lat != null && lon != null) {
-                            pts.add(GeoPoint(lat, lon)); fsp.add(speed); fln.add(lean)
+                            pts.add(GeoPoint(lat, lon)); fsp.add(speed); fln.add(lean); fixRow.add(t.size - 1)
                             falt.add(f[3].toDoubleOrNull() ?: Double.NaN); ftime.add(time)
                         }
                     }
                 }
             }
+            // ---- Clean the lean data (also fixes rides recorded before these checks existed) ----
+            val n = ln.size
+            val bad = BooleanArray(n)
+            for (i in 0 until n) {
+                val v = ln[i]
+                if (!okCol[i]) bad[i] = true
+                if (abs(v) > MAX_LEAN_DEG) bad[i] = true
+                // Physics: lean far beyond what speed x turn rate can produce
+                val required = Math.toDegrees(kotlin.math.atan(abs(cg[i]).toDouble()))
+                if (sp[i] > RideRecorder.MIN_STAT_SPEED && abs(v) > required + 25.0) bad[i] = true
+                // A bike can't roll 25° in a tenth of a second
+                if (i > 0 && abs(v - ln[i - 1]) > 25f) { bad[i] = true; bad[i - 1] = true }
+            }
+            // Widen each rejected stretch by a second either side
+            val ok = BooleanArray(n) { true }
+            for (i in 0 until n) if (bad[i]) for (k in maxOf(0, i - 10)..minOf(n - 1, i + 10)) ok[k] = false
+            var ignored = 0.0
+            for (i in 0 until n) if (!ok[i]) {
+                if (i > 0 && sp[i] > 1.5f) ignored += ((t[i] - t[i - 1]) * 60.0).coerceIn(0.0, 1.0)
+                ln[i] = 0f; lg[i] = 0f; cg[i] = 0f
+            }
+            for (k in fixRow.indices) fln[k] = ln[fixRow[k]]
             return RideData(
                 t.toFloatArray(), sp.toFloatArray(), ln.toFloatArray(), lg.toFloatArray(),
                 pts, fsp.toFloatArray(), fln.toFloatArray(), falt.toDoubleArray(), ftime.toLongArray(),
-                cg.toFloatArray(), if (t0 < 0) 0L else t0
+                cg.toFloatArray(), if (t0 < 0) 0L else t0, ok, ignored
             )
         }
     }

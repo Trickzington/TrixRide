@@ -54,6 +54,11 @@ class MotionFusion(calibratedUp: Vec3?) {
     var leanRad = 0.0; private set
     /** Lightly smoothed values, used for stats and logging. */
     var leanSmoothRad = 0.0; private set
+    /** False while the phone is off the mount, being handled, or hasn't settled again. */
+    var mounted = true; private set
+    /** True when the current lean reading is trustworthy (mounted, in range, physically plausible). */
+    var leanOk = true; private set
+    private var steadyS = 0.0
     var longG = 0.0; private set       // + accelerating, - braking
     var cornerG = 0.0; private set     // + turning left, - turning right
     var turnRateRad = 0.0; private set // about world vertical, + = left (counter-clockwise)
@@ -124,7 +129,7 @@ class MotionFusion(calibratedUp: Vec3?) {
         // bike's vertical axis (true on straights AND in steady corners), so slowly pull
         // "up" toward it. This corrects a shifted mount or a missing calibration.
         val g = accLp.length()
-        if (speedMps > 8.0 && g in 8.3..11.3) {
+        if (mounted && speedMps > 8.0 && g in 8.3..11.3) {
             setUp(up + (accLp.normalized() - up) * alpha(dt, 25.0))
         }
 
@@ -150,9 +155,33 @@ class MotionFusion(calibratedUp: Vec3?) {
         val tilt = atan2(accLp dot left, accLp dot up)               // right positive
         val reference = tilt + requiredLean
 
+        // ---- Off-the-mount / handling detection ----
+        // On the bike the net force on the phone stays close to the bike's "up" axis (even in
+        // corners) and nothing spins faster than ~2 rad/s. In a hand, neither holds.
+        val g = accLp.length()
+        val offAngle = Math.toDegrees(kotlin.math.acos(((accLp.normalized()) dot up).coerceIn(-1.0, 1.0)))
+        val spin = w.length()
+        val disturbed = spin > MAX_SPIN || g < 5.0 || g > 16.0 || offAngle > OFF_MOUNT_DEG
+        if (disturbed) {
+            mounted = false
+            steadyS = 0.0
+        } else if (!mounted) {
+            steadyS = if (offAngle < 20.0 && spin < 1.5) steadyS + dt else 0.0
+            if (steadyS > SETTLE_S) {
+                // Back in the mount and steady: restart the lean estimate from the reference
+                mounted = true
+                leanRad = reference.coerceIn(-MAX_LEAN, MAX_LEAN)
+                leanSmoothRad = leanRad
+            }
+        }
+
         val k = alpha(dt, 0.9)
-        leanRad = (leanRad + rollRate * dt) * (1 - k) + reference * k
+        leanRad = ((leanRad + rollRate * dt) * (1 - k) + reference * k).coerceIn(-MAX_LEAN, MAX_LEAN)
         leanSmoothRad += (leanRad - leanSmoothRad) * alpha(dt, 0.25)
+
+        // Physics check: lean far beyond what this speed and turn rate can produce is a glitch
+        val plausible = abs(Math.toDegrees(leanSmoothRad)) <= abs(Math.toDegrees(requiredLean)) + PHYSICS_MARGIN_DEG
+        leanOk = mounted && (v < 4.2 || plausible)
 
         val corner = v * turnRateRad / G
         cornerG += (corner - cornerG) * alpha(dt, 0.3)
@@ -165,5 +194,10 @@ class MotionFusion(calibratedUp: Vec3?) {
 
     companion object {
         const val G = 9.80665
+        val MAX_LEAN = Math.toRadians(65.0)    // no street bike leans further
+        const val MAX_SPIN = 4.0               // rad/s; a bike never rotates this fast
+        const val OFF_MOUNT_DEG = 45.0
+        const val SETTLE_S = 3.0
+        const val PHYSICS_MARGIN_DEG = 25.0
     }
 }
