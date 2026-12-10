@@ -52,7 +52,7 @@ class Life {
         rides++
         distM += s.distanceM
         movingS += s.movingS
-        val b30 = st.band(30)
+        val b30 = st.band(CORNER_DEG)   // corner medals count corners past 27°
         corners30 += b30.total
         climbM += st.climbM
         maxLeanDeg = max(maxLeanDeg, max(s.maxLeanLeftDeg, s.maxLeanRightDeg))
@@ -101,6 +101,7 @@ class Life {
     companion object {
         const val MI = 1609.344
         const val FT = 0.3048
+        const val CORNER_DEG = 27
     }
 }
 
@@ -148,20 +149,20 @@ object Medals {
         add(Medal("t4h", "Long haul", "One ride of 4 hours or more", s, "Time") { frac(it.maxRideDurS, 14400.0) })
         add(Medal("h50", "Fifty hours", "50 hours of riding in total", s, "Time") { frac(it.movingS, 50 * 3600.0) })
         add(Medal("h100", "Hundred hours", "100 hours of riding in total", g, "Time") { frac(it.movingS, 100 * 3600.0) })
-        // Corners (past 30°)
-        add(Medal("c10", "Warming up", "10 corners past 30° in one ride", b, "Corners") { frac(it.maxRideCorners30.toDouble(), 10.0) })
-        add(Medal("c25", "Twisty", "25 corners past 30° in one ride", b, "Corners") { frac(it.maxRideCorners30.toDouble(), 25.0) })
-        add(Medal("c50", "Switchback", "50 corners past 30° in one ride", s, "Corners") { frac(it.maxRideCorners30.toDouble(), 50.0) })
-        add(Medal("c100", "Corner carver", "100 corners past 30° in one ride", g, "Corners") { frac(it.maxRideCorners30.toDouble(), 100.0) })
-        add(Medal("cl500", "Five hundred turns", "500 corners past 30° in total", b, "Corners") { frac(it.corners30.toDouble(), 500.0) })
-        add(Medal("cl1000", "Thousand turns", "1,000 corners past 30° in total", s, "Corners") { frac(it.corners30.toDouble(), 1000.0) })
-        add(Medal("cl5000", "Corner king", "5,000 corners past 30° in total", g, "Corners") { frac(it.corners30.toDouble(), 5000.0) })
+        // Corners (past 27°)
+        add(Medal("c10", "Warming up", "10 corners past 27° in one ride", b, "Corners") { frac(it.maxRideCorners30.toDouble(), 10.0) })
+        add(Medal("c25", "Twisty", "25 corners past 27° in one ride", b, "Corners") { frac(it.maxRideCorners30.toDouble(), 25.0) })
+        add(Medal("c50", "Switchback", "50 corners past 27° in one ride", s, "Corners") { frac(it.maxRideCorners30.toDouble(), 50.0) })
+        add(Medal("c100", "Corner carver", "100 corners past 27° in one ride", g, "Corners") { frac(it.maxRideCorners30.toDouble(), 100.0) })
+        add(Medal("cl500", "Five hundred turns", "500 corners past 27° in total", b, "Corners") { frac(it.corners30.toDouble(), 500.0) })
+        add(Medal("cl1000", "Thousand turns", "1,000 corners past 27° in total", s, "Corners") { frac(it.corners30.toDouble(), 1000.0) })
+        add(Medal("cl5000", "Corner king", "5,000 corners past 27° in total", g, "Corners") { frac(it.corners30.toDouble(), 5000.0) })
         // Lean, kept modest
         add(Medal("lean20", "Tipping in", "Lean past 20°", b, "Lean") { frac(it.maxLeanDeg, 20.0) })
         add(Medal("lean30", "Leaning in", "Lean past 30°", s, "Lean") { frac(it.maxLeanDeg, 30.0) })
         add(Medal("lean35", "Carving", "Lean past 35°", g, "Lean") { frac(it.maxLeanDeg, 35.0) })
         // Skill
-        add(Medal("ambi", "Ambidextrous", "20+ corners past 30° in a ride, left and right within 10%", s, "Skill") { flag(it.ambidextrous) })
+        add(Medal("ambi", "Ambidextrous", "20+ corners past 27° in a ride, left and right within 10%", s, "Skill") { flag(it.ambidextrous) })
         add(Medal("smooth", "Smooth operator", "20+ miles without braking harder than 0.4 g", s, "Skill") { flag(it.smooth20) })
         add(Medal("silk", "Silk", "50+ miles without braking harder than 0.3 g", g, "Skill") { flag(it.silk50) })
         // Climbing

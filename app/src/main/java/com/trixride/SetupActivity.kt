@@ -140,7 +140,7 @@ class SetupActivity : Activity() {
         c.addView(label("Lean counter", 16f, bold = true))
         c.addView(label("A corner counts once the bike leans past this angle.", 13f))
         leanButton = button("") {
-            val options = listOf(25, 30, 35, 40)
+            val options = listOf(25, 27, 30, 35, 40)
             val i = options.indexOf(prefs.leanThreshold)
             prefs.leanThreshold = options[(i + 1) % options.size]
             refresh()

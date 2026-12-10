@@ -34,8 +34,8 @@ data class RideStats(
     }
 
     companion object {
-        const val VERSION = 2   // 2: lean cleaning (off-mount, 65° cap, physics check)
-        val THRESHOLDS = listOf(20, 25, 30, 35, 40, 45)
+        const val VERSION = 3   // 2: lean cleaning; 3: adds the 27° band
+        val THRESHOLDS = listOf(20, 25, 27, 30, 35, 40, 45)
 
         fun fromJson(j: JSONObject): RideStats? {
             if (j.optInt("v") != VERSION) return null

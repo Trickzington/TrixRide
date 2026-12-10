@@ -30,7 +30,7 @@ class Prefs(ctx: Context) {
 
     /** Lean angle (degrees) that counts as a "significant lean" in the lean counter. */
     var leanThreshold: Int
-        get() = sp.getInt("lean_threshold", 30)
+        get() = sp.getInt("lean_threshold", 27)
         set(v) = sp.edit().putInt("lean_threshold", v).apply()
 
     var bikeName: String
